@@ -1,0 +1,71 @@
+SUPER 8 • OPÇÃO QUADRAS — PERFIL, FOTOS E HISTÓRICO
+
+IMPORTANTE: os arquivos deste pacote já estão na raiz correta do projeto.
+Não envie a pasta super8_updated para dentro do repositório. Abra este ZIP e envie o CONTEÚDO para a raiz do repositório GitHub.
+
+ARQUIVOS QUE PRECISAM SER SUBSTITUÍDOS/ADICIONADOS:
+- src/main.jsx
+- src/style.css
+- public/avatar-default.svg
+- supabase/migrations/20261209_public_history_profiles.sql
+
+PASSO 1 — GITHUB
+1. Abra o repositório conectado à Vercel.
+2. Abra a pasta src.
+3. Substitua main.jsx pelo main.jsx deste pacote e faça commit.
+4. Substitua style.css pelo style.css deste pacote e faça commit.
+5. Na raiz do repositório, abra public e adicione avatar-default.svg.
+6. Abra supabase/migrations e adicione 20261209_public_history_profiles.sql.
+7. Não apague os outros arquivos do projeto.
+
+PASSO 2 — SUPABASE
+1. Antes, faça backup do banco.
+2. Abra SQL Editor > New query.
+3. Copie e execute o conteúdo de supabase/migrations/20261209_public_history_profiles.sql.
+4. Esta migração pressupõe que a migração principal 20261209_super8_upgrade.sql já foi executada.
+5. Não execute schema.sql em banco existente.
+
+PASSO 3 — VERCEL
+Depois do commit no GitHub, aguarde o deploy automático da Vercel. Se não iniciar, entre em Deployments e faça Redeploy do último commit.
+
+O QUE DEVE APARECER APÓS O DEPLOY E A MIGRAÇÃO:
+- Aba “Histórico e jogadores”.
+- Lista de jogadores, fotos e estatísticas públicas.
+- Histórico de torneios encerrados e partidas publicadas.
+- Aba “Meu perfil”, com edição de apelido/WhatsApp, envio de foto e alteração de senha.
+- Lista de inscritos com apelido e foto.
+
+PRIVACIDADE:
+- Senha nunca é exibida.
+- E-mail e WhatsApp são privados; o próprio jogador e administradores podem vê-los conforme as permissões do banco.
+- Outros participantes veem apelido, foto e estado público da inscrição, não dados financeiros.
+
+IMPORTANTE SOBRE DADOS ANTIGOS:
+Partidas antigas sem team_a_user_ids e team_b_user_ids continuam no histórico geral, mas não podem ser atribuídas individualmente a um atleta com segurança. Estatísticas individuais contam apenas partidas com IDs de jogadores vinculados.
+
+VALIDAÇÃO:
+Este pacote foi reempacotado com a estrutura correta na raiz. A compilação completa e a execução no seu Supabase precisam ser testadas no seu ambiente antes de produção.
+
+
+ATUALIZAÇÃO ADICIONAL — FOTO MAIOR E PAGAMENTO INDIVIDUAL
+1. Substitua src/main.jsx e src/style.css pelos arquivos deste pacote.
+2. Atualize package.json para incluir a dependência qrcode (já incluída neste ZIP).
+3. Adicione a migração supabase/migrations/20261209_payment_photo_upgrade.sql.
+4. Execute essa migração no Supabase depois do backup.
+5. Faça commit no GitHub e aguarde o deploy da Vercel.
+
+FOTOS:
+- O formulário aceita arquivo original de até 25 MB.
+- O navegador redimensiona para no máximo 2048 px e converte para WebP.
+- O arquivo enviado ao Supabase fica limitado a 5 MB para não deixar o site pesado.
+
+PAGAMENTO:
+- O cartão azul é particular e aparece somente na área "Minha inscrição" do próprio participante.
+- Após o administrador confirmar o pagamento no painel, o cartão fica verde.
+- Pix: o QR Code e o copia-e-cola são gerados usando a chave Pix, o valor, o nome e a cidade do recebedor informados no cadastro do torneio.
+- Para cada torneio novo, o administrador deve preencher nome e cidade exatamente como constam no cadastro bancário. Para torneios antigos, crie novamente ou atualize esses dois campos no banco.
+- Dinheiro: instrução para pagar no caixa da Opção Quadras.
+- Cartão bancário está desabilitado como "em breve": para cobrar cartão de verdade é necessário integrar um provedor (por exemplo, Mercado Pago) e configurar credenciais e webhook. O sistema não simula aprovação.
+- A confirmação de Pix continua manual pelo administrador nesta versão; QR Code Pix estático não confirma sozinho o recebimento.
+
+IMPORTANTE: Não substitua todo o projeto no GitHub com arquivos parciais. Extraia o ZIP e substitua somente os arquivos indicados; preserve o restante do repositório.

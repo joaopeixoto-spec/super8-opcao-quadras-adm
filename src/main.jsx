@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createClient } from '@supabase/supabase-js';
+import QRCode from 'qrcode';
 import './style.css';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
@@ -28,6 +29,7 @@ function App() {
   const [community, setCommunity] = useState({ tournaments: [], registrations: [], matches: [], players: [] });
   const [selectedPublicPlayer, setSelectedPublicPlayer] = useState(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
 
   useEffect(() => {
     if (!supabase) return;
@@ -131,25 +133,47 @@ function App() {
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
       setMessage('Escolha uma imagem JPG, PNG ou WEBP.'); e.target.value = ''; return;
     }
-    if (file.size > 3 * 1024 * 1024) {
-      setMessage('A imagem deve ter no máximo 3 MB.'); e.target.value = ''; return;
+    // Aceita fotos originais grandes de celulares e reduz a imagem antes do upload.
+    if (file.size > 25 * 1024 * 1024) {
+      setMessage('A foto original pode ter até 25 MB. Escolha uma imagem menor.'); e.target.value = ''; return;
     }
     setAvatarBusy(true);
-    const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
-    const path = `${session.user.id}/avatar.${ext}`;
-    const { error: uploadError } = await supabase.storage.from('player-avatars')
-      .upload(path, file, { upsert: true, contentType: file.type, cacheControl: '3600' });
-    if (uploadError) {
-      setAvatarBusy(false); setMessage(`Não foi possível enviar a foto: ${uploadError.message}`); return;
+    try {
+      const bitmap = await createImageBitmap(file);
+      const maxSide = 2048;
+      const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const context = canvas.getContext('2d');
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      bitmap.close?.();
+      const toBlob = quality => new Promise(resolve => canvas.toBlob(resolve, 'image/webp', quality));
+      let compressed = await toBlob(0.88);
+      if (!compressed) throw new Error('Não foi possível processar a imagem neste navegador.');
+      if (compressed.size > 5 * 1024 * 1024) compressed = await toBlob(0.78);
+      if (!compressed || compressed.size > 5 * 1024 * 1024) {
+        throw new Error('A foto ainda ficou muito grande após a compressão. Escolha outra imagem.');
+      }
+      const path = `${session.user.id}/avatar.webp`;
+      const { error: uploadError } = await supabase.storage.from('player-avatars')
+        .upload(path, compressed, { upsert: true, contentType: 'image/webp', cacheControl: '3600' });
+      if (uploadError) throw uploadError;
+      const { data: urlData } = supabase.storage.from('player-avatars').getPublicUrl(path);
+      const avatarUrl = `${urlData.publicUrl}?v=${Date.now()}`;
+      const { data, error } = await supabase.from('profiles')
+        .update({ avatar_url: avatarUrl }).eq('id', session.user.id)
+        .select('*').single();
+      if (error) throw error;
+      setProfile(data);
+      setMessage('Foto de perfil atualizada com boa qualidade.');
+      loadCommunityData(); refreshEvent();
+    } catch (error) {
+      setMessage(`Não foi possível enviar a foto: ${error.message}`);
+    } finally {
+      setAvatarBusy(false);
+      e.target.value = '';
     }
-    const { data: urlData } = supabase.storage.from('player-avatars').getPublicUrl(path);
-    const { data, error } = await supabase.from('profiles')
-      .update({ avatar_url: urlData.publicUrl }).eq('id', session.user.id)
-      .select('*').single();
-    setAvatarBusy(false);
-    if (error) setMessage(`Foto enviada, mas não foi possível salvar no perfil: ${error.message}`);
-    else { setProfile(data); setMessage('Foto de perfil atualizada.'); loadCommunityData(); refreshEvent(); }
-    e.target.value = '';
   }
 
   async function changePassword(e) {
@@ -214,15 +238,32 @@ function App() {
     await refreshEvent();
   }
 
-  async function enroll() {
+  async function enroll(method = paymentMethod) {
     if (!event) return;
+    setPaymentMethod(method);
     setBusy(true);
     const { data, error } = await supabase.rpc('register_for_tournament_v2', {
-      p_tournament_id: event.id, p_payment_method: paymentMethod
+      p_tournament_id: event.id, p_payment_method: method
     });
     setBusy(false);
-    setMessage(error?.message || (data === 'waitlist' ? 'Torneio lotado. Você entrou na lista de espera.' : paymentMethod === 'cash' ? 'Vaga reservada! O pagamento em dinheiro será feito na arena até 30 minutos após o encerramento.' : 'Inscrição registrada. O Pix deve ser pago até 5 minutos antes do início.'));
-    refreshEvent();
+    setShowPaymentModal(false);
+    setMessage(error?.message || (data === 'waitlist' ? 'Torneio lotado. Você entrou na lista de espera.' : method === 'cash' ? 'Vaga reservada! Faça o pagamento diretamente no caixa da Opção Quadras até 30 minutos após o encerramento.' : 'Inscrição registrada. Faça o Pix pelo QR Code ou código copia e cola abaixo.'));
+    await refreshEvent();
+  }
+
+  async function savePixDetails(e) {
+    e.preventDefault();
+    if (!event) return;
+    const form = new FormData(e.currentTarget);
+    const pix_merchant_name = String(form.get('pix_merchant_name') || '').trim();
+    const pix_merchant_city = String(form.get('pix_merchant_city') || '').trim();
+    setBusy(true);
+    const { data, error } = await supabase.from('tournaments')
+      .update({ pix_merchant_name, pix_merchant_city })
+      .eq('id', event.id).select().single();
+    setBusy(false);
+    if (error) setMessage(`Não foi possível salvar os dados Pix: ${error.message}`);
+    else { setEvent(data); setMessage('Dados do recebedor Pix atualizados.'); }
   }
 
   async function createTournament(e) {
@@ -230,7 +271,7 @@ function App() {
     setBusy(true);
     const { data, error } = await supabase.from('tournaments').insert({
       name: form.get('name'), event_date: form.get('date'), start_time: form.get('time'),
-      capacity: 24, entry_fee: Number(form.get('fee') || 40), pix_key: form.get('pix') || '', status: 'open'
+      capacity: 24, entry_fee: Number(form.get('fee') || 40), pix_key: form.get('pix') || '', pix_merchant_name: form.get('pix_merchant_name') || '', pix_merchant_city: form.get('pix_merchant_city') || '', status: 'open'
     }).select().single();
     setBusy(false); setMessage(error?.message || 'Torneio criado.');
     if (data) { await loadEvents(); setEvent(data); e.currentTarget.reset(); }
@@ -380,7 +421,7 @@ function App() {
       <button disabled={busy}>{busy ? 'Aguarde…' : authMode === 'login' ? 'Entrar' : 'Cadastrar'}</button></form><button className="link" onClick={() => setAuthMode(authMode === 'login' ? 'signup' : 'login')}>{authMode === 'login' ? 'Não tem conta? Cadastre-se' : 'Já tem conta? Entrar'}</button></section> : <>
       <div className="userline">Olá, <b>{profile?.nickname || profile?.full_name || session.user.email}</b>{profile?.payment_blocked && <span className="tag danger">Pendência financeira: inscrições bloqueadas</span>}</div>
       <nav><button className={tab === 'event' ? 'active' : ''} onClick={() => setTab('event')}>Torneio</button><button className={tab === 'community' ? 'active' : ''} onClick={() => { setTab('community'); setSelectedPublicPlayer(null); }}>Histórico e jogadores</button><button className={tab === 'profile' ? 'active' : ''} onClick={() => setTab('profile')}>Meu perfil</button>{profile?.role === 'admin' && <><button className={tab === 'admin' ? 'active' : ''} onClick={() => setTab('admin')}>Administração</button><button className={tab === 'groups' ? 'active' : ''} onClick={() => setTab('groups')}>Grupos e classificação</button><button className={tab === 'scores' ? 'active' : ''} onClick={() => setTab('scores')}>Placares</button></>}</nav>
-      {tab === 'profile' && <section className="card"><h2>Meu perfil</h2><div className="own-profile-head"><img className="avatar large" src={profile?.avatar_url || '/avatar-default.svg'} alt="Sua foto de perfil"/><label className="upload-label">Alterar foto de perfil<input type="file" accept="image/png,image/jpeg,image/webp" onChange={uploadAvatar} disabled={avatarBusy}/><small>{avatarBusy ? 'Enviando foto…' : 'JPG, PNG ou WEBP; máximo de 3 MB.'}</small></label></div><p>Confira e atualize os dados usados nas inscrições e nos avisos do torneio.</p><form onSubmit={saveProfile} className="formgrid"><label>Primeiro nome ou apelido<input name="nickname" defaultValue={profile?.nickname || profile?.full_name || ''} maxLength="40" required placeholder="Como quer ser chamado"/></label><label>E-mail da conta<input value={session.user.email || ''} readOnly disabled/><small>O e-mail é privado e não aparece no perfil público.</small></label><label>WhatsApp com DDD<input name="whatsapp" type="tel" defaultValue={profile?.whatsapp || ''} required placeholder="Ex.: 5534999999999"/><small>Seu WhatsApp também fica privado.</small></label><div className="profile-actions"><button disabled={busy}>{busy ? 'Salvando…' : 'Salvar alterações'}</button></div></form><div className="privacy-note">Sua senha nunca é exibida. Por segurança, você pode alterá-la abaixo. E-mail e WhatsApp ficam visíveis apenas para você e para administradores.</div><form onSubmit={changePassword} className="formgrid password-form"><label>Nova senha<input name="new_password" type="password" minLength="8" autoComplete="new-password" required/></label><label>Confirmar nova senha<input name="confirm_password" type="password" minLength="8" autoComplete="new-password" required/></label><button disabled={busy}>Alterar senha</button></form><p className="muted">Situação financeira: {profile?.payment_blocked ? 'há pendência — novas inscrições bloqueadas' : 'sem bloqueios registrados'}.</p></section>}
+      {tab === 'profile' && <section className="card"><h2>Meu perfil</h2><div className="own-profile-head"><img className="avatar large" src={profile?.avatar_url || '/avatar-default.svg'} alt="Sua foto de perfil"/><label className="upload-label">Alterar foto de perfil<input type="file" accept="image/png,image/jpeg,image/webp" onChange={uploadAvatar} disabled={avatarBusy}/><small>{avatarBusy ? 'Enviando foto…' : 'JPG, PNG ou WEBP; foto original até 25 MB. A imagem é otimizada automaticamente para o site.'}</small></label></div><p>Confira e atualize os dados usados nas inscrições e nos avisos do torneio.</p><form onSubmit={saveProfile} className="formgrid"><label>Primeiro nome ou apelido<input name="nickname" defaultValue={profile?.nickname || profile?.full_name || ''} maxLength="40" required placeholder="Como quer ser chamado"/></label><label>E-mail da conta<input value={session.user.email || ''} readOnly disabled/><small>O e-mail é privado e não aparece no perfil público.</small></label><label>WhatsApp com DDD<input name="whatsapp" type="tel" defaultValue={profile?.whatsapp || ''} required placeholder="Ex.: 5534999999999"/><small>Seu WhatsApp também fica privado.</small></label><div className="profile-actions"><button disabled={busy}>{busy ? 'Salvando…' : 'Salvar alterações'}</button></div></form><div className="privacy-note">Sua senha nunca é exibida. Por segurança, você pode alterá-la abaixo. E-mail e WhatsApp ficam visíveis apenas para você e para administradores.</div><form onSubmit={changePassword} className="formgrid password-form"><label>Nova senha<input name="new_password" type="password" minLength="8" autoComplete="new-password" required/></label><label>Confirmar nova senha<input name="confirm_password" type="password" minLength="8" autoComplete="new-password" required/></label><button disabled={busy}>Alterar senha</button></form><p className="muted">Situação financeira: {profile?.payment_blocked ? 'há pendência — novas inscrições bloqueadas' : 'sem bloqueios registrados'}.</p></section>}
       {tab === 'community' && <section className="card"><h2>Histórico e jogadores</h2>
         {selectedPublicPlayer ? <PlayerPublicProfile player={community.players.find(p => p.id === selectedPublicPlayer)} tournaments={community.tournaments} registrations={community.registrations} matches={community.matches} onBack={() => setSelectedPublicPlayer(null)}/> : <>
           <h3>Jogadores</h3><p className="muted">Todos os participantes cadastrados podem consultar os apelidos, fotos e estatísticas públicas.</p>
@@ -391,14 +432,16 @@ function App() {
       </section>}
       {tab === 'event' && <section className="card"><h2>Torneios disponíveis</h2>{events.length === 0 ? <p>Nenhum torneio cadastrado.</p> : <select value={event?.id || ''} onChange={e => setEvent(events.find(x => x.id === e.target.value))}>{events.map(x => <option key={x.id} value={x.id}>{x.name} · {x.event_date} · {x.status}</option>)}</select>}
         {event && <><div className="eventbox"><h3>{event.name}</h3><p>📅 {event.event_date} · {event.start_time} · {money(event.entry_fee)} · Capacidade: {event.capacity} atletas</p><p>Formato: 3 grupos de 8, 7 rodadas individuais, partidas até 4 games. Mata-mata com 16 atletas, partidas até 6 games.</p><p>Pix: <b>{event.pix_key || 'Chave não informada'}</b></p></div>
-          {profile?.payment_blocked ? <p className="error">Sua conta possui pendência financeira. Quite-a com a organização para voltar a se inscrever.</p> : <><label>Forma de pagamento<select value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}><option value="pix">Pix — pagar até 5 minutos antes do início</option><option value="cash">Dinheiro — pagar na arena até 30 minutos após o torneio</option></select></label><button disabled={busy || event.status !== 'open'} onClick={enroll}>Inscrever-me / entrar na lista de espera</button></>}
-          <h3>Minha inscrição</h3>{registrations.filter(r => r.user_id === session.user.id).length === 0 ? <p>Você ainda não possui inscrição neste torneio.</p> : registrations.filter(r => r.user_id === session.user.id).map(r => { const canCancel = event.status === 'open' && ['pending','confirmed','waitlist','offered'].includes(r.status) && new Date() < dateTime(event.event_date, event.start_time); return <div className="reg" key={r.id}><div><b>{statusLabel(r.status)}</b><small>Pagamento: {paymentLabel(r.payment_method, r.payment_status)}</small></div><div className="actions">{r.status === 'offered' && <><button onClick={() => respondOffer(r, true)}>Sim, vou jogar</button><button className="red" onClick={() => respondOffer(r, false)}>Não vou jogar</button></>}{canCancel && <button className="red" disabled={busy} onClick={() => cancelOwnRegistration(r)}>Cancelar minha inscrição</button>}</div></div>; })}
-          <h3>Jogadores inscritos ({registrations.filter(r => r.status !== 'cancelled').length})</h3>{registrations.filter(r => r.status !== 'cancelled').map(r => <div className="reg public-reg" key={r.id}><img className="avatar" src={r.profiles?.avatar_url || '/avatar-default.svg'} alt=""/><div><b>{r.profiles?.nickname || r.profiles?.full_name || 'Atleta'}</b><small>{statusLabel(r.status)}</small></div><button className="mini secondary" onClick={() => { setSelectedPublicPlayer(r.user_id); setTab('community'); }}>Ver perfil</button></div>)}
+          {profile?.payment_blocked ? <p className="error">Sua conta possui pendência financeira. Quite-a com a organização para voltar a se inscrever.</p> : registrations.some(r => r.user_id === session.user.id && r.status !== 'cancelled') ? null : <button disabled={busy || event.status !== 'open'} onClick={() => setShowPaymentModal(true)}>Inscrever-me / entrar na lista de espera</button>}
+          {showPaymentModal && <div className="payment-modal-backdrop"><section className="payment-modal card" role="dialog" aria-modal="true" aria-labelledby="payment-title"><button className="modal-close secondary" onClick={() => setShowPaymentModal(false)} aria-label="Fechar">✕</button><h2 id="payment-title">Pagar inscrição</h2><p>Escolha como deseja pagar sua inscrição de <b>{money(event.entry_fee)}</b>.</p><button className={`payment-choice ${paymentMethod === 'pix' ? 'selected' : ''}`} onClick={() => setPaymentMethod('pix')}><b>Pix</b><small>QR Code e código copia e cola. Prazo: até 5 minutos antes do torneio.</small></button><button className={`payment-choice ${paymentMethod === 'cash' ? 'selected' : ''}`} onClick={() => setPaymentMethod('cash')}><b>Dinheiro no caixa</b><small>Pagamento presencial diretamente no caixa da Opção Quadras, até 30 minutos após o encerramento.</small></button><button className="payment-choice disabled-choice" disabled><b>Cartão</b><small>Pagamento com cartão ficará disponível quando uma plataforma de pagamento for integrada.</small></button><div className="actions"><button disabled={busy} onClick={() => enroll(paymentMethod)}>{busy ? 'Processando…' : 'Confirmar forma de pagamento'}</button><button className="secondary" onClick={() => setShowPaymentModal(false)}>Voltar</button></div></section></div>}
+          <h3>Minha inscrição</h3>{registrations.filter(r => r.user_id === session.user.id).length === 0 ? <p>Você ainda não possui inscrição neste torneio.</p> : registrations.filter(r => r.user_id === session.user.id).map(r => { const canCancel = event.status === 'open' && ['pending','confirmed','waitlist','offered'].includes(r.status) && new Date() < dateTime(event.event_date, event.start_time); return <React.Fragment key={r.id}><div className="reg"><div><b>{statusLabel(r.status)}</b><small>Pagamento: {paymentLabel(r.payment_method, r.payment_status)}</small></div><div className="actions">{r.status === 'offered' && <><button onClick={() => respondOffer(r, true)}>Sim, vou jogar</button><button className="red" onClick={() => respondOffer(r, false)}>Não vou jogar</button></>}{canCancel && <button className="red" disabled={busy} onClick={() => cancelOwnRegistration(r)}>Cancelar minha inscrição</button>}</div></div></React.Fragment>; })}
+          <h3>Jogadores inscritos ({registrations.filter(r => r.status !== 'cancelled').length})</h3>{registrations.filter(r => r.status !== 'cancelled').map(r => <div className={`reg public-reg ${r.user_id === session.user.id ? 'own-public-reg' : ''}`} key={r.id}><img className="avatar" src={r.profiles?.avatar_url || '/avatar-default.svg'} alt=""/><div><b>{r.profiles?.nickname || r.profiles?.full_name || 'Atleta'}</b><small>{statusLabel(r.status)}</small></div><button className="mini secondary" onClick={() => { setSelectedPublicPlayer(r.user_id); setTab('community'); }}>Ver perfil</button>{r.user_id === session.user.id && <ParticipantPaymentCard registration={r} event={event}/>}</div>)}
           <h3>Resultados</h3>{matches.filter(m => m.played).map(m => <div className="match" key={m.id}>{m.round}: {m.team_a} <b>{m.score_a} × {m.score_b}</b> {m.team_b}</div>)}
         </>}
       </section>}
       {tab === 'admin' && profile?.role === 'admin' && <>
-        <section className="card"><h2>Criar torneio</h2><form onSubmit={createTournament} className="formgrid"><label>Nome<input name="name" defaultValue="Super 8 Opção Quadras" required/></label><label>Data<input name="date" type="date" required/></label><label>Horário de início<input name="time" type="time" defaultValue="18:30" required/></label><label>Valor da inscrição (R$)<input name="fee" type="number" min="0" step="0.01" defaultValue="40" required/></label><label>Chave Pix<input name="pix" placeholder="Chave Pix"/></label><button disabled={busy}>Criar torneio</button></form></section>
+        <section className="card"><h2>Criar torneio</h2><form onSubmit={createTournament} className="formgrid"><label>Nome<input name="name" defaultValue="Super 8 Opção Quadras" required/></label><label>Data<input name="date" type="date" required/></label><label>Horário de início<input name="time" type="time" defaultValue="18:30" required/></label><label>Valor da inscrição (R$)<input name="fee" type="number" min="0" step="0.01" defaultValue="40" required/></label><label>Chave Pix<input name="pix" placeholder="Chave Pix"/></label><label>Nome do recebedor Pix<input name="pix_merchant_name" maxLength="25" placeholder="Nome igual ao cadastro bancário"/></label><label>Cidade do recebedor Pix<input name="pix_merchant_city" maxLength="15" placeholder="Cidade igual ao cadastro bancário"/></label><button disabled={busy}>Criar torneio</button></form></section>
+        {event && <section className="card"><h2>Dados do Pix deste torneio</h2><p className="muted">Preencha o nome e a cidade exatamente como aparecem no cadastro bancário do recebedor. Esses dados são usados para montar o QR Code Pix.</p><form onSubmit={savePixDetails} className="formgrid"><label>Nome do recebedor<input name="pix_merchant_name" maxLength="25" defaultValue={event.pix_merchant_name || ''} required/></label><label>Cidade do recebedor<input name="pix_merchant_city" maxLength="15" defaultValue={event.pix_merchant_city || ''} required/></label><button disabled={busy}>Salvar dados Pix</button></form></section>}
         <section className="card"><h2>Inscritos e pagamentos ({registrations.length})</h2>{registrations.map(r => <div className="reg" key={r.id}><div><b>{r.profiles?.nickname || r.profiles?.full_name || 'Atleta'}</b><small>{r.profiles?.email} · WhatsApp: {r.profiles?.whatsapp || 'não cadastrado'}</small><small>{statusLabel(r.status)} · {paymentLabel(r.payment_method, r.payment_status)}{r.profiles?.payment_blocked ? ' · BLOQUEADO' : ''}</small></div><div className="actions">{r.payment_status !== 'paid' && <button className="mini" onClick={() => updatePayment(r, true)}>Confirmar recebimento</button>}{r.payment_status === 'paid' && <button className="mini secondary" onClick={() => updatePayment(r, false)}>Marcar pendente</button>}{!['cancelled', 'waitlist'].includes(r.status) && <button className="mini red" onClick={() => cancelRegistration(r)}>Liberar vaga</button>}</div></div>)}</section>
         <section className="card"><h2>Automação do torneio</h2><p>A convocação e os prazos são executados pela função agendada do Supabase depois de configurar as variáveis e o cron, conforme o README.</p><div className="actions"><button onClick={generateGroups} disabled={busy}>Sortear 3 grupos e gerar 7 rodadas</button><button className="secondary" onClick={finishTournament}>Encerrar torneio</button></div></section>
       </>}
@@ -433,6 +476,84 @@ function PlayerPublicProfile({ player, tournaments, registrations, matches, onBa
   const playerMatches = matches.filter(m => m.played &&
     [...(m.team_a_user_ids || []), ...(m.team_b_user_ids || [])].includes(player.id));
   return <><button className="secondary" onClick={onBack}>← Voltar aos jogadores</button><div className="public-profile"><img className="avatar profile-avatar" src={player.avatar_url || '/avatar-default.svg'} alt=""/><h3>{player.nickname || player.full_name || 'Atleta'}</h3><div className="stats-grid"><div><b>{stats.tournamentsPlayed}</b><small>Torneios disputados</small></div><div><b>{stats.gamesPlayed}</b><small>Jogos disputados</small></div><div><b>{stats.tournamentWins}</b><small>Vitórias em Super 8</small></div></div></div><h3>Torneios disputados</h3>{[...playedTournamentIds].map(id => { const tournament = tournaments.find(t => t.id === id); return tournament ? <div className="history-row" key={id}><b>{tournament.name}</b><span>{formatDate(tournament.event_date)}</span></div> : null; })}<h3>Jogos disputados</h3>{playerMatches.length ? playerMatches.map(m => <div className="match" key={m.id}><small>{tournaments.find(t => t.id === m.tournament_id)?.name || 'Torneio'} · {m.round}</small><div>{m.team_a} <b>{m.score_a} × {m.score_b}</b> {m.team_b}</div></div>) : <p className="muted">Não há partidas individuais vinculadas a este jogador.</p>}</>;
+}
+
+
+function pixTlv(id, value) {
+  const text = String(value ?? '');
+  return `${id}${String(text.length).padStart(2, '0')}${text}`;
+}
+
+function pixCrc16(payload) {
+  let crc = 0xFFFF;
+  for (let i = 0; i < payload.length; i++) {
+    crc ^= payload.charCodeAt(i) << 8;
+    for (let bit = 0; bit < 8; bit++) crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) : (crc << 1);
+    crc &= 0xFFFF;
+  }
+  return crc.toString(16).toUpperCase().padStart(4, '0');
+}
+
+function buildPixPayload(key, amount, merchantName, merchantCity) {
+  const clean = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Za-z0-9 ]/g, '').trim().toUpperCase();
+  const name = clean(merchantName).slice(0, 25);
+  const city = clean(merchantCity).slice(0, 15);
+  if (!key || !name || !city || Number(amount) <= 0) return '';
+  const merchantAccount = pixTlv('00', 'br.gov.bcb.pix') + pixTlv('01', key.trim());
+  const amountText = Number(amount).toFixed(2);
+  const payload = '000201' + pixTlv('26', merchantAccount) + '52040000' + '5303986' +
+    pixTlv('54', amountText) + '5802BR' + pixTlv('59', name) + pixTlv('60', city) + '6304';
+  return payload + pixCrc16(payload);
+}
+
+
+function ParticipantPaymentCard({ registration, event }) {
+  const r = registration;
+  return <div className={`my-payment-card ${r.payment_status === 'paid' ? 'is-paid' : 'is-pending'}`}>
+    <div className="payment-card-heading"><b>Minha inscrição</b><span className="payment-status-pill">{r.payment_status === 'paid' ? 'PAGO' : r.payment_status === 'overdue' ? 'EM ATRASO' : 'PENDENTE'}</span></div>
+    <div className="payment-card-amount">{money(event.entry_fee)}</div>
+    <div className="payment-card-line">{statusLabel(r.status)} · {paymentLabel(r.payment_method, r.payment_status)}</div>
+    {r.payment_status === 'paid' ? <p className="payment-confirmed">✓ Pagamento confirmado. Obrigado!</p>
+      : r.status === 'waitlist' || r.status === 'offered' ? <p>Não faça pagamento antes de confirmar sua vaga. A organização informará quando a vaga for confirmada.</p>
+      : r.payment_method === 'cash' ? <p>Seu lugar está reservado. Pague diretamente no caixa da Opção Quadras até 30 minutos após o encerramento do torneio.</p>
+      : r.payment_method === 'pix' ? <PixPayment pixKey={event.pix_key} merchantName={event.pix_merchant_name} merchantCity={event.pix_merchant_city} amount={event.entry_fee} tournamentName={event.name}/>
+      : <p>Consulte a organização sobre a forma de pagamento.</p>}
+  </div>;
+}
+
+function PixPayment({ pixKey, merchantName, merchantCity, amount, tournamentName }) {
+  const [qrCode, setQrCode] = useState('');
+  const [payload, setPayload] = useState('');
+  const [copyMessage, setCopyMessage] = useState('');
+  useEffect(() => {
+    let active = true;
+    const code = buildPixPayload(pixKey, amount, merchantName, merchantCity);
+    setPayload(code);
+    if (!code) { setQrCode(''); return () => { active = false; }; }
+    QRCode.toDataURL(code, { errorCorrectionLevel: 'M', margin: 2, width: 260 })
+      .then(url => { if (active) setQrCode(url); })
+      .catch(() => { if (active) setQrCode(''); });
+    return () => { active = false; };
+  }, [pixKey, merchantName, merchantCity, amount]);
+  async function copyPix() {
+    try {
+      await navigator.clipboard.writeText(payload);
+      setCopyMessage('Código Pix copiado!');
+    } catch {
+      setCopyMessage('Não foi possível copiar automaticamente. Selecione e copie o código.');
+    }
+  }
+  if (!pixKey) return <p className="pix-warning">A organização ainda não cadastrou a chave Pix deste torneio.</p>;
+  if (!merchantName || !merchantCity) return <p className="pix-warning">O administrador precisa preencher o nome e a cidade do recebedor Pix, exatamente como aparecem no cadastro bancário, para gerar um QR Code válido.</p>;
+  return <div className="pix-payment">
+    <h4>Pagamento via Pix</h4>
+    {qrCode ? <img className="pix-qr" src={qrCode} alt={`QR Code Pix de ${tournamentName}`}/> : <p>Gerando QR Code…</p>}
+    <label>Pix copia e cola<textarea readOnly value={payload} rows={4}/></label>
+    <button type="button" onClick={copyPix} disabled={!payload}>Copiar código Pix</button>
+    {copyMessage && <small className="copy-feedback">{copyMessage}</small>}
+    <small>Após pagar, aguarde a confirmação do administrador. O cartão ficará verde quando o pagamento for confirmado.</small>
+  </div>;
 }
 
 function statusLabel(status) { return ({ pending: 'Aguardando pagamento Pix', confirmed: 'Vaga confirmada', waitlist: 'Lista de espera', offered: 'Convocado — aguardando resposta', cancelled: 'Inscrição cancelada' })[status] || status; }
