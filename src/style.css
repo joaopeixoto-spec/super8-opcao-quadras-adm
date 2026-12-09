@@ -28,15 +28,7 @@
 @media(max-width:620px){.own-profile-head{align-items:flex-start}.stats-grid{gap:6px}.stats-grid>div{padding:10px 4px}.stats-grid b{font-size:21px}.stats-grid small{font-size:10px}}
 
 
-/* Cartão individual de pagamento */
-.my-payment-card{border-radius:16px;padding:18px;margin:14px 0;color:#fff;background:linear-gradient(135deg,#153f78,#2368b3);box-shadow:0 8px 22px #123c7020}
-.my-payment-card.is-paid{background:linear-gradient(135deg,#12613f,#20945d)}
-.payment-card-heading{display:flex;justify-content:space-between;align-items:center;gap:10px}
-.payment-status-pill{font-size:11px;font-weight:800;letter-spacing:.06em;border:1px solid #ffffff80;border-radius:20px;padding:5px 9px}
-.payment-card-amount{font-size:30px;font-weight:800;margin:10px 0 4px}
-.payment-card-line{font-size:13px;color:#e2efff}
-.my-payment-card p{color:#f0f7ff;line-height:1.45}
-.my-payment-card .payment-confirmed{font-weight:750}
+/* Detalhes de pagamento compactos, exibidos somente ao próprio participante */
 .pix-payment{background:#fff;color:#19373c;border-radius:12px;padding:14px;margin-top:14px;text-align:center}
 .pix-payment h4{margin:0 0 10px;color:#075d6b}
 .pix-qr{display:block;width:min(260px,100%);height:auto;margin:0 auto 12px;border:8px solid #fff;border-radius:8px}
@@ -55,6 +47,70 @@
 .payment-choice small{font-weight:400;line-height:1.4}
 .payment-choice.disabled-choice{opacity:.55;cursor:not-allowed;background:#f1f3f4;color:#647477}
 .payment-modal .actions{margin-top:14px}
-@media(max-width:620px){.payment-modal{padding:16px}.my-payment-card{padding:15px}.payment-card-amount{font-size:27px}}
+@media(max-width:620px){.payment-modal{padding:16px}}
 
-.public-reg.own-public-reg{background:#f3f8ff;border-radius:12px;padding:12px;border:1px solid #d5e5fb}.own-public-reg .my-payment-card{flex:1 0 100%;width:100%;margin:6px 0 0}.own-public-reg>div:first-of-type{flex:1;min-width:150px}
+.public-reg.own-public-reg{background:transparent;border-radius:0;padding:12px 0;border:0;border-bottom:1px solid #e5eeee}.own-public-reg>div:first-of-type{flex:1;min-width:150px}
+
+/* Lista de inscritos: ações compactas e sem cartão colorido de pagamento */
+.public-reg{display:flex;align-items:center;gap:10px;min-width:0}
+.public-reg .public-reg-player{flex:1 1 160px;min-width:0}
+.public-reg .public-reg-player b{display:block;overflow-wrap:anywhere}
+.public-reg .profile-action,.public-reg .payment-action-btn{flex:0 0 auto;white-space:nowrap}
+.payment-action-btn{background:#087f98;color:#fff;min-height:36px}
+.payment-action-btn.is-paid{background:#16834f;color:#fff}
+.payment-details{flex:1 0 100%;width:100%;margin-top:7px;padding:10px 0 2px;border-top:1px solid #dce8ea;background:transparent;color:#19373c}
+.payment-details-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:18px}
+.payment-inline-status{font-size:11px;font-weight:800;text-transform:uppercase;color:#8a5b00;background:#fff3d2;padding:4px 8px;border-radius:20px}
+.payment-inline-status.paid{color:#12613f;background:#e4f5eb}
+.payment-details p{margin:8px 0;color:#52686c;line-height:1.45}
+.payment-confirmed-inline{color:#16834f!important;font-weight:750}
+.payment-details .pix-payment{margin-top:10px;padding:12px 0 0;border-radius:0;background:transparent;text-align:left}
+.payment-details .pix-payment h4{text-align:left}
+.payment-details .pix-qr{margin-left:0;margin-right:0}
+.payment-details .pix-payment>button{width:auto;max-width:100%}
+.pix-key-line{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px;border:1px solid #dce8ea;border-radius:9px;background:#f7fbfb;overflow-wrap:anywhere}
+.pix-key-line span{min-width:0;display:flex;flex-direction:column;gap:3px}
+.pix-key-line small{color:#718489}
+.pix-key-line b{overflow-wrap:anywhere}
+
+/* Layout responsivo: desktop, tablet e celular são adaptados automaticamente */
+@media (min-width: 900px){
+  .wrap{width:min(100% - 32px,1180px)}
+  .public-reg{padding:13px 10px}
+  .public-reg .avatar{width:48px;height:48px}
+}
+@media (max-width: 768px){
+  .wrap{width:100%;padding:0 12px;margin:12px auto}
+  .brand{align-items:center}
+  nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+  nav button{min-width:0;padding:10px 8px;font-size:13px}
+  .formgrid{grid-template-columns:1fr}
+  .public-reg{gap:8px}
+  .public-reg .public-reg-player{flex:1 1 calc(100% - 70px)}
+  .participant-payment-action{order:3}
+  .public-reg .profile-action{order:4}
+  .payment-details{order:5}
+}
+@media (max-width: 520px){
+  body{font-size:14px}
+  .wrap{padding:0 9px;margin:8px auto}
+  .brand{border-radius:12px;padding:12px;gap:9px}
+  .brand img{width:46px;height:46px}
+  .brand h1{font-size:18px}
+  .brand p{font-size:11px}
+  .brand .outline{padding:7px 9px;font-size:12px}
+  .card{padding:13px;border-radius:12px}
+  .eventbox{padding:12px}
+  .public-reg{display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;column-gap:8px;row-gap:8px}
+  .public-reg .avatar{grid-column:1;grid-row:1;width:40px;height:40px}
+  .public-reg .public-reg-player{grid-column:2 / 4;grid-row:1;min-width:0}
+  .public-reg .payment-action-btn{grid-column:2;grid-row:2;width:100%;font-size:12px;padding:9px 8px}
+  .public-reg .profile-action{grid-column:3;grid-row:2;font-size:12px;padding:9px 8px}
+  .public-reg .payment-details{grid-column:1 / -1;grid-row:3}
+  .pix-key-line{align-items:flex-start;flex-direction:column}
+  .pix-key-line button{width:100%}
+  .pix-qr{width:min(220px,100%)}
+  .payment-details .pix-payment>button{width:100%}
+  .actions button{max-width:100%}
+  .stats-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}

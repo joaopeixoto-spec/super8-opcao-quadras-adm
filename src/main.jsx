@@ -431,11 +431,11 @@ function App() {
         </>}
       </section>}
       {tab === 'event' && <section className="card"><h2>Torneios disponíveis</h2>{events.length === 0 ? <p>Nenhum torneio cadastrado.</p> : <select value={event?.id || ''} onChange={e => setEvent(events.find(x => x.id === e.target.value))}>{events.map(x => <option key={x.id} value={x.id}>{x.name} · {x.event_date} · {x.status}</option>)}</select>}
-        {event && <><div className="eventbox"><h3>{event.name}</h3><p>📅 {event.event_date} · {event.start_time} · {money(event.entry_fee)} · Capacidade: {event.capacity} atletas</p><p>Formato: 3 grupos de 8, 7 rodadas individuais, partidas até 4 games. Mata-mata com 16 atletas, partidas até 6 games.</p><p>Pix: <b>{event.pix_key || 'Chave não informada'}</b></p></div>
+        {event && <><div className="eventbox"><h3>{event.name}</h3><p>📅 {event.event_date} · {event.start_time} · {money(event.entry_fee)} · Capacidade: {event.capacity} atletas</p><p>Formato: 3 grupos de 8, 7 rodadas individuais, partidas até 4 games. Mata-mata com 16 atletas, partidas até 6 games.</p></div>
           {profile?.payment_blocked ? <p className="error">Sua conta possui pendência financeira. Quite-a com a organização para voltar a se inscrever.</p> : registrations.some(r => r.user_id === session.user.id && r.status !== 'cancelled') ? null : <button disabled={busy || event.status !== 'open'} onClick={() => setShowPaymentModal(true)}>Inscrever-me / entrar na lista de espera</button>}
           {showPaymentModal && <div className="payment-modal-backdrop"><section className="payment-modal card" role="dialog" aria-modal="true" aria-labelledby="payment-title"><button className="modal-close secondary" onClick={() => setShowPaymentModal(false)} aria-label="Fechar">✕</button><h2 id="payment-title">Pagar inscrição</h2><p>Escolha como deseja pagar sua inscrição de <b>{money(event.entry_fee)}</b>.</p><button className={`payment-choice ${paymentMethod === 'pix' ? 'selected' : ''}`} onClick={() => setPaymentMethod('pix')}><b>Pix</b><small>QR Code e código copia e cola. Prazo: até 5 minutos antes do torneio.</small></button><button className={`payment-choice ${paymentMethod === 'cash' ? 'selected' : ''}`} onClick={() => setPaymentMethod('cash')}><b>Dinheiro no caixa</b><small>Pagamento presencial diretamente no caixa da Opção Quadras, até 30 minutos após o encerramento.</small></button><button className="payment-choice disabled-choice" disabled><b>Cartão</b><small>Pagamento com cartão ficará disponível quando uma plataforma de pagamento for integrada.</small></button><div className="actions"><button disabled={busy} onClick={() => enroll(paymentMethod)}>{busy ? 'Processando…' : 'Confirmar forma de pagamento'}</button><button className="secondary" onClick={() => setShowPaymentModal(false)}>Voltar</button></div></section></div>}
           <h3>Minha inscrição</h3>{registrations.filter(r => r.user_id === session.user.id).length === 0 ? <p>Você ainda não possui inscrição neste torneio.</p> : registrations.filter(r => r.user_id === session.user.id).map(r => { const canCancel = event.status === 'open' && ['pending','confirmed','waitlist','offered'].includes(r.status) && new Date() < dateTime(event.event_date, event.start_time); return <React.Fragment key={r.id}><div className="reg"><div><b>{statusLabel(r.status)}</b><small>Pagamento: {paymentLabel(r.payment_method, r.payment_status)}</small></div><div className="actions">{r.status === 'offered' && <><button onClick={() => respondOffer(r, true)}>Sim, vou jogar</button><button className="red" onClick={() => respondOffer(r, false)}>Não vou jogar</button></>}{canCancel && <button className="red" disabled={busy} onClick={() => cancelOwnRegistration(r)}>Cancelar minha inscrição</button>}</div></div></React.Fragment>; })}
-          <h3>Jogadores inscritos ({registrations.filter(r => r.status !== 'cancelled').length})</h3>{registrations.filter(r => r.status !== 'cancelled').map(r => <div className={`reg public-reg ${r.user_id === session.user.id ? 'own-public-reg' : ''}`} key={r.id}><img className="avatar" src={r.profiles?.avatar_url || '/avatar-default.svg'} alt=""/><div><b>{r.profiles?.nickname || r.profiles?.full_name || 'Atleta'}</b><small>{statusLabel(r.status)}</small></div><button className="mini secondary" onClick={() => { setSelectedPublicPlayer(r.user_id); setTab('community'); }}>Ver perfil</button>{r.user_id === session.user.id && <ParticipantPaymentCard registration={r} event={event}/>}</div>)}
+          <h3>Jogadores inscritos ({registrations.filter(r => r.status !== 'cancelled').length})</h3>{registrations.filter(r => r.status !== 'cancelled').map(r => <div className={`reg public-reg ${r.user_id === session.user.id ? 'own-public-reg' : ''}`} key={r.id}><img className="avatar" src={r.profiles?.avatar_url || '/avatar-default.svg'} alt=""/><div className="public-reg-player"><b>{r.profiles?.nickname || r.profiles?.full_name || 'Atleta'}</b><small>{statusLabel(r.status)}</small></div>{r.user_id === session.user.id && <ParticipantPaymentAction registration={r} event={event}/>}<button className="mini secondary profile-action" onClick={() => { setSelectedPublicPlayer(r.user_id); setTab('community'); }}>Ver perfil</button></div>)}
           <h3>Resultados</h3>{matches.filter(m => m.played).map(m => <div className="match" key={m.id}>{m.round}: {m.team_a} <b>{m.score_a} × {m.score_b}</b> {m.team_b}</div>)}
         </>}
       </section>}
@@ -508,18 +508,35 @@ function buildPixPayload(key, amount, merchantName, merchantCity) {
 }
 
 
-function ParticipantPaymentCard({ registration, event }) {
+function ParticipantPaymentAction({ registration, event }) {
+  const [expanded, setExpanded] = useState(false);
   const r = registration;
-  return <div className={`my-payment-card ${r.payment_status === 'paid' ? 'is-paid' : 'is-pending'}`}>
-    <div className="payment-card-heading"><b>Minha inscrição</b><span className="payment-status-pill">{r.payment_status === 'paid' ? 'PAGO' : r.payment_status === 'overdue' ? 'EM ATRASO' : 'PENDENTE'}</span></div>
-    <div className="payment-card-amount">{money(event.entry_fee)}</div>
-    <div className="payment-card-line">{statusLabel(r.status)} · {paymentLabel(r.payment_method, r.payment_status)}</div>
-    {r.payment_status === 'paid' ? <p className="payment-confirmed">✓ Pagamento confirmado. Obrigado!</p>
-      : r.status === 'waitlist' || r.status === 'offered' ? <p>Não faça pagamento antes de confirmar sua vaga. A organização informará quando a vaga for confirmada.</p>
-      : r.payment_method === 'cash' ? <p>Seu lugar está reservado. Pague diretamente no caixa da Opção Quadras até 30 minutos após o encerramento do torneio.</p>
-      : r.payment_method === 'pix' ? <PixPayment pixKey={event.pix_key} merchantName={event.pix_merchant_name} merchantCity={event.pix_merchant_city} amount={event.entry_fee} tournamentName={event.name}/>
-      : <p>Consulte a organização sobre a forma de pagamento.</p>}
-  </div>;
+  const isPaid = r.payment_status === 'paid';
+  const isWaiting = r.status === 'waitlist' || r.status === 'offered';
+  const methodName = r.payment_method === 'cash' ? 'Dinheiro no caixa' : r.payment_method === 'waitlist' ? 'A combinar após convocação' : 'Pix';
+
+  return <>
+    <button
+      type="button"
+      className={`mini payment-action-btn ${isPaid ? 'is-paid' : ''}`}
+      onClick={() => setExpanded(value => !value)}
+      aria-expanded={expanded}
+    >
+      {isPaid ? 'Pagamento confirmado' : expanded ? 'Fechar pagamento' : 'Pagar inscrição'}
+    </button>
+    {expanded && <div className="payment-details" aria-label="Detalhes do pagamento da sua inscrição">
+      <div className="payment-details-heading">
+        <b>{money(event.entry_fee)}</b>
+        <span className={isPaid ? 'payment-inline-status paid' : 'payment-inline-status'}>{isPaid ? 'Pago' : r.payment_status === 'overdue' ? 'Em atraso' : 'Pendente'}</span>
+      </div>
+      <p>Forma de pagamento: <b>{methodName}</b></p>
+      {isPaid ? <p className="payment-confirmed-inline">✓ Pagamento confirmado. Obrigado!</p>
+        : isWaiting ? <p>Não faça pagamento ainda. Primeiro confirme sua vaga quando receber a convocação.</p>
+        : r.payment_method === 'cash' ? <p>Você escolheu dinheiro. Faça o pagamento diretamente no caixa da Opção Quadras. O prazo é até 30 minutos após o encerramento do torneio.</p>
+        : r.payment_method === 'pix' ? <PixPayment pixKey={event.pix_key} merchantName={event.pix_merchant_name} merchantCity={event.pix_merchant_city} amount={event.entry_fee} tournamentName={event.name}/>
+        : <p>Consulte a organização para confirmar a forma de pagamento.</p>}
+    </div>}
+  </>;
 }
 
 function PixPayment({ pixKey, merchantName, merchantCity, amount, tournamentName }) {
@@ -539,20 +556,30 @@ function PixPayment({ pixKey, merchantName, merchantCity, amount, tournamentName
   async function copyPix() {
     try {
       await navigator.clipboard.writeText(payload);
-      setCopyMessage('Código Pix copiado!');
+      setCopyMessage('Código Pix copia e cola copiado!');
     } catch {
       setCopyMessage('Não foi possível copiar automaticamente. Selecione e copie o código.');
     }
   }
+  async function copyPixKey() {
+    try {
+      await navigator.clipboard.writeText(pixKey || '');
+      setCopyMessage('Chave Pix copiada!');
+    } catch {
+      setCopyMessage('Não foi possível copiar automaticamente. Selecione a chave Pix e copie.');
+    }
+  }
   if (!pixKey) return <p className="pix-warning">A organização ainda não cadastrou a chave Pix deste torneio.</p>;
-  if (!merchantName || !merchantCity) return <p className="pix-warning">O administrador precisa preencher o nome e a cidade do recebedor Pix, exatamente como aparecem no cadastro bancário, para gerar um QR Code válido.</p>;
   return <div className="pix-payment">
     <h4>Pagamento via Pix</h4>
-    {qrCode ? <img className="pix-qr" src={qrCode} alt={`QR Code Pix de ${tournamentName}`}/> : <p>Gerando QR Code…</p>}
-    <label>Pix copia e cola<textarea readOnly value={payload} rows={4}/></label>
-    <button type="button" onClick={copyPix} disabled={!payload}>Copiar código Pix</button>
+    <div className="pix-key-line"><span><small>Chave Pix para enviar o valor</small><b>{pixKey}</b></span><button type="button" className="secondary mini" onClick={copyPixKey}>Copiar chave</button></div>
+    {merchantName && merchantCity ? <>
+      {qrCode ? <img className="pix-qr" src={qrCode} alt={`QR Code Pix de ${tournamentName}`}/> : <p>Gerando QR Code…</p>}
+      <label>Pix copia e cola<textarea readOnly value={payload} rows={4}/></label>
+      <button type="button" onClick={copyPix} disabled={!payload}>Copiar código Pix copia e cola</button>
+    </> : <p className="pix-warning">A chave Pix está disponível acima. O administrador ainda precisa preencher o nome e a cidade do recebedor para liberar o QR Code e o código copia e cola.</p>}
     {copyMessage && <small className="copy-feedback">{copyMessage}</small>}
-    <small>Após pagar, aguarde a confirmação do administrador. O cartão ficará verde quando o pagamento for confirmado.</small>
+    <small>Após pagar, aguarde a confirmação do administrador. O botão ficará verde quando o pagamento for confirmado.</small>
   </div>;
 }
 
