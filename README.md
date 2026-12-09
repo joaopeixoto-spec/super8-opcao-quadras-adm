@@ -2,7 +2,7 @@
 
 Projeto React + Vite + Supabase preparado a partir do ZIP enviado. Esta versão acrescenta cadastro com apelido/WhatsApp, pagamentos Pix/dinheiro, lista de espera com ofertas, bloqueio por dívida, grupos e classificação individual, mata-mata e funções Edge para WhatsApp.
 
-> **Não substitua o banco de dados nem execute `supabase/schema.sql` em um projeto que já tem dados.** O arquivo `supabase/schema.sql` é apenas o schema-base original para instalações novas. Para o projeto existente, use somente a migração incremental `supabase/migrations/20261209_super8_upgrade.sql`, depois de fazer backup e revisar o SQL.
+> **Não substitua o banco de dados nem execute `supabase/schema.sql` em um projeto que já tem dados.** O arquivo `supabase/schema.sql` é apenas o schema-base original para instalações novas. Para o projeto existente, faça backup e aplique as migrações incrementais na ordem indicada abaixo. Nunca execute `supabase/schema.sql` em um banco já usado.
 
 ## 1. Instalação do site
 
@@ -20,14 +20,19 @@ Projeto React + Vite + Supabase preparado a partir do ZIP enviado. Esta versão 
 2. Abra Supabase → SQL Editor → New query.
 3. Copie o conteúdo de `supabase/migrations/20261209_super8_upgrade.sql` e revise-o.
 4. Execute uma vez no projeto existente.
-5. Não execute `supabase/schema.sql` no banco existente.
+5. Depois da migração principal, abra uma segunda consulta e execute `supabase/migrations/20261209_public_history_profiles.sql`.
+6. Não execute `supabase/schema.sql` no banco existente.
 
-A migração adiciona colunas e funções; não apaga as tabelas nem os registros existentes. Ainda assim, faça backup e teste primeiro: políticas, constraints e customizações locais podem diferir do ZIP recebido.
+As migrações são incrementais e não apagam as tabelas nem os registros existentes. Ainda assim, faça backup e teste primeiro: políticas, constraints e customizações locais podem diferir do ZIP recebido. A segunda migração cria views limitadas para exibir lista de inscritos e perfis públicos sem liberar e-mail, WhatsApp ou dados de pagamento para todos.
 
 ## 3. Regras implementadas no código
 
 - Cadastro: primeiro nome/apelido, e-mail, WhatsApp, senha e consentimento para mensagens operacionais.
 - Login: e-mail e senha.
+- Perfil do jogador: apelido, foto de perfil (JPG/PNG/WEBP até 3 MB), e-mail e WhatsApp privados; o próprio usuário pode alterar a senha, mas ela nunca é exibida.
+- Aba pública 'Histórico e jogadores' para participantes autenticados: torneios encerrados, partidas com resultado publicado, perfis públicos e estatísticas individuais.
+- Lista de inscritos visível para todos os participantes autenticados, com foto, apelido e situação da vaga. E-mail, WhatsApp, método/estado de pagamento e pendências financeiras não são exibidos aos demais participantes.
+- As vitórias em Super 8 são calculadas pelas finais vencidas em que o ID do atleta está associado à dupla. Jogos antigos sem IDs individuais associados aparecem no histórico geral, mas não podem ser atribuídos com segurança a um jogador.
 - Capacidade: 24 atletas.
 - Pix: reserva pendente com vencimento 5 minutos antes do início. Se não pago, a rotina cancela e libera a vaga.
 - Dinheiro: reserva confirmada imediatamente; pagamento até 30 minutos após o administrador encerrar o torneio.
@@ -133,5 +138,7 @@ Use um torneio de teste e contas de teste para validar:
 7. Ranking individual, corte dos cinco primeiros e comparação dos três sextos.
 8. Quartas, semifinais e final.
 9. RLS: participante não pode alterar pagamento, papel de usuário ou placares.
+10. Fotos: cada usuário só pode enviar/substituir/excluir a foto dentro da própria pasta; a leitura da foto é pública.
+11. Visibilidade pública: participantes autenticados veem apelido, foto, estatísticas e situação da vaga; e-mail/WhatsApp e detalhes financeiros permanecem privados.
 
 Este ZIP é uma atualização de desenvolvimento baseada no schema enviado, não uma implantação já executada na sua conta Supabase/Meta/Vercel. Faça deploy de teste e valide a migração antes de substituir a versão pública.

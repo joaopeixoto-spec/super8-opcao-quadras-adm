@@ -25,6 +25,9 @@ function App() {
   const [selectedMatch, setSelectedMatch] = useState('');
   const [scoreA, setScoreA] = useState('4');
   const [scoreB, setScoreB] = useState('2');
+  const [community, setCommunity] = useState({ tournaments: [], registrations: [], matches: [], players: [] });
+  const [selectedPublicPlayer, setSelectedPublicPlayer] = useState(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
 
   useEffect(() => {
     if (!supabase) return;
@@ -37,8 +40,8 @@ function App() {
   }, []);
 
   useEffect(() => { if (session) loadProfile(); }, [session]);
-  useEffect(() => { if (supabase && session) loadEvents(); }, [session]);
-  useEffect(() => { if (event && session) refreshEvent(); }, [event, session]);
+  useEffect(() => { if (supabase && session) { loadEvents(); loadCommunityData(); } }, [session]);
+  useEffect(() => { if (event && session) refreshEvent(); }, [event, session, profile?.role]);
 
   async function loadProfile() {
     const { data, error } = await supabase.from('profiles').select('*').eq('id', session.user.id).maybeSingle();
@@ -52,15 +55,115 @@ function App() {
     if (data?.length) setEvent(current => current || data[0]);
   }
 
+  async function loadCommunityData() {
+    const [tournamentsRes, registrationsRes, matchesRes, playersRes] = await Promise.all([
+      supabase.from('tournaments').select('*').order('event_date', { ascending: false }),
+      supabase.from('public_tournament_registrations').select('id,tournament_id,user_id,status,group_code,created_at'),
+      supabase.from('matches').select('*').eq('played', true).order('created_at', { ascending: false }),
+      supabase.from('public_player_profiles').select('id,nickname,full_name,avatar_url')
+    ]);
+    const firstError = tournamentsRes.error || registrationsRes.error || matchesRes.error || playersRes.error;
+    if (firstError) { setMessage(`Não foi possível carregar o histórico público: ${firstError.message}`); return; }
+    setCommunity({
+      tournaments: tournamentsRes.data || [],
+      registrations: registrationsRes.data || [],
+      matches: matchesRes.data || [],
+      players: playersRes.data || []
+    });
+  }
+
   async function refreshEvent() {
-    const { data: regs, error: regsError } = await supabase.from('registrations')
-      .select('*, profiles(id,full_name,nickname,email,whatsapp,payment_blocked)')
+    const { data: regs, error: regsError } = await supabase.from('public_tournament_registrations')
+      .select('*')
       .eq('tournament_id', event.id).order('created_at', { ascending: true });
-    if (regsError) setMessage(`Não foi possível carregar inscrições: ${regsError.message}`);
-    else setRegistrations(regs || []);
+    if (regsError) {
+      setMessage(`Não foi possível carregar inscrições: ${regsError.message}`);
+      return;
+    }
+    const userIds = [...new Set((regs || []).map(r => r.user_id))];
+    let publicProfiles = [];
+    if (userIds.length) {
+      const { data, error } = await supabase.from('public_player_profiles')
+        .select('id,nickname,full_name,avatar_url').in('id', userIds);
+      if (error) setMessage(`Não foi possível carregar os perfis públicos: ${error.message}`);
+      publicProfiles = data || [];
+    }
+    let privateRegistrations = [];
+    if (profile?.role === 'admin') {
+      const { data } = await supabase.from('registrations').select('*').eq('tournament_id', event.id);
+      privateRegistrations = data || [];
+    } else {
+      const { data } = await supabase.from('registrations').select('*')
+        .eq('tournament_id', event.id).eq('user_id', session.user.id);
+      privateRegistrations = data || [];
+    }
+    let privateProfiles = [];
+    if (profile?.role === 'admin' && userIds.length) {
+      const { data } = await supabase.from('profiles')
+        .select('id,email,whatsapp,payment_blocked').in('id', userIds);
+      privateProfiles = data || [];
+    }
+    const publicById = new Map(publicProfiles.map(p => [p.id, p]));
+    const privateById = new Map(privateProfiles.map(p => [p.id, p]));
+    const privateRegsById = new Map(privateRegistrations.map(r => [r.id, r]));
+    setRegistrations((regs || []).map(r => {
+      const privateReg = privateRegsById.get(r.id) || {};
+      const ownPrivateProfile = r.user_id === session.user.id ? profile || {} : {};
+      return {
+        ...r,
+        ...privateReg,
+        profiles: {
+          ...(publicById.get(r.user_id) || {}),
+          ...ownPrivateProfile,
+          ...(privateById.get(r.user_id) || {})
+        }
+      };
+    }));
     const { data: games, error: matchesError } = await supabase.from('matches')
       .select('*').eq('tournament_id', event.id).order('phase').order('group_code').order('round_no').order('match_no');
     if (!matchesError) setMatches(games || []);
+    loadCommunityData();
+  }
+
+  async function uploadAvatar(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setMessage('Escolha uma imagem JPG, PNG ou WEBP.'); e.target.value = ''; return;
+    }
+    if (file.size > 3 * 1024 * 1024) {
+      setMessage('A imagem deve ter no máximo 3 MB.'); e.target.value = ''; return;
+    }
+    setAvatarBusy(true);
+    const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
+    const path = `${session.user.id}/avatar.${ext}`;
+    const { error: uploadError } = await supabase.storage.from('player-avatars')
+      .upload(path, file, { upsert: true, contentType: file.type, cacheControl: '3600' });
+    if (uploadError) {
+      setAvatarBusy(false); setMessage(`Não foi possível enviar a foto: ${uploadError.message}`); return;
+    }
+    const { data: urlData } = supabase.storage.from('player-avatars').getPublicUrl(path);
+    const { data, error } = await supabase.from('profiles')
+      .update({ avatar_url: urlData.publicUrl }).eq('id', session.user.id)
+      .select('*').single();
+    setAvatarBusy(false);
+    if (error) setMessage(`Foto enviada, mas não foi possível salvar no perfil: ${error.message}`);
+    else { setProfile(data); setMessage('Foto de perfil atualizada.'); loadCommunityData(); refreshEvent(); }
+    e.target.value = '';
+  }
+
+  async function changePassword(e) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    const password = String(form.get('new_password') || '');
+    const confirmation = String(form.get('confirm_password') || '');
+    if (password.length < 8) { setMessage('A nova senha deve ter pelo menos 8 caracteres.'); return; }
+    if (password !== confirmation) { setMessage('As senhas não coincidem.'); return; }
+    setBusy(true);
+    const { error } = await supabase.auth.updateUser({ password });
+    setBusy(false);
+    setMessage(error?.message || 'Senha alterada com sucesso.');
+    if (!error) e.currentTarget.reset();
   }
 
   async function handleAuth(e) {
@@ -83,6 +186,33 @@ function App() {
   }
 
   async function signOut() { await supabase.auth.signOut(); setProfile(null); setTab('event'); }
+
+  async function saveProfile(e) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    const nickname = String(form.get('nickname') || '').trim();
+    const whatsapp = String(form.get('whatsapp') || '').replace(/\D/g, '');
+    if (!nickname) { setMessage('Informe seu primeiro nome ou apelido.'); return; }
+    if (whatsapp.length < 10 || whatsapp.length > 13) { setMessage('Informe um WhatsApp válido com DDD e código do país.'); return; }
+    setBusy(true);
+    const { data, error } = await supabase.from('profiles')
+      .update({ nickname, full_name: nickname, whatsapp })
+      .eq('id', session.user.id)
+      .select('*')
+      .single();
+    setBusy(false);
+    if (error) setMessage(`Não foi possível salvar o perfil: ${error.message}`);
+    else { setProfile(data); setMessage('Perfil atualizado com sucesso.'); }
+  }
+
+  async function cancelOwnRegistration(registration) {
+    if (!window.confirm('Deseja realmente cancelar sua inscrição? A vaga poderá ser oferecida à lista de espera.')) return;
+    setBusy(true);
+    const { data, error } = await supabase.rpc('cancel_my_tournament_registration', { p_registration_id: registration.id });
+    setBusy(false);
+    setMessage(error?.message || (data === 'cancelled' ? 'Inscrição cancelada. A vaga será oferecida conforme as regras da lista de espera.' : 'Solicitação de cancelamento processada.'));
+    await refreshEvent();
+  }
 
   async function enroll() {
     if (!event) return;
@@ -157,7 +287,7 @@ function App() {
     const schedule = [];
     for (const code of ['A', 'B', 'C']) {
       const players = groupAssignments.filter(a => a.group_code === code).map(a => {
-        const reg = regById.get(a.id); return { id: reg.user_id, name: reg.profiles?.nickname || reg.profiles?.full_name || reg.profiles?.email || 'Atleta' };
+        const reg = regById.get(a.id); return { id: reg.user_id, name: reg.profiles?.nickname || reg.profiles?.full_name || 'Atleta' };
       });
       schedule.push(...makeGroupSchedule(players, code));
     }
@@ -249,11 +379,21 @@ function App() {
       <label>E-mail<input name="email" type="email" autoComplete="email" required/></label><label>Senha<input name="password" type="password" minLength="8" autoComplete={authMode === 'login' ? 'current-password' : 'new-password'} required/></label>
       <button disabled={busy}>{busy ? 'Aguarde…' : authMode === 'login' ? 'Entrar' : 'Cadastrar'}</button></form><button className="link" onClick={() => setAuthMode(authMode === 'login' ? 'signup' : 'login')}>{authMode === 'login' ? 'Não tem conta? Cadastre-se' : 'Já tem conta? Entrar'}</button></section> : <>
       <div className="userline">Olá, <b>{profile?.nickname || profile?.full_name || session.user.email}</b>{profile?.payment_blocked && <span className="tag danger">Pendência financeira: inscrições bloqueadas</span>}</div>
-      <nav><button className={tab === 'event' ? 'active' : ''} onClick={() => setTab('event')}>Torneio</button>{profile?.role === 'admin' && <><button className={tab === 'admin' ? 'active' : ''} onClick={() => setTab('admin')}>Administração</button><button className={tab === 'groups' ? 'active' : ''} onClick={() => setTab('groups')}>Grupos e classificação</button><button className={tab === 'scores' ? 'active' : ''} onClick={() => setTab('scores')}>Placares</button></>}</nav>
+      <nav><button className={tab === 'event' ? 'active' : ''} onClick={() => setTab('event')}>Torneio</button><button className={tab === 'community' ? 'active' : ''} onClick={() => { setTab('community'); setSelectedPublicPlayer(null); }}>Histórico e jogadores</button><button className={tab === 'profile' ? 'active' : ''} onClick={() => setTab('profile')}>Meu perfil</button>{profile?.role === 'admin' && <><button className={tab === 'admin' ? 'active' : ''} onClick={() => setTab('admin')}>Administração</button><button className={tab === 'groups' ? 'active' : ''} onClick={() => setTab('groups')}>Grupos e classificação</button><button className={tab === 'scores' ? 'active' : ''} onClick={() => setTab('scores')}>Placares</button></>}</nav>
+      {tab === 'profile' && <section className="card"><h2>Meu perfil</h2><div className="own-profile-head"><img className="avatar large" src={profile?.avatar_url || '/avatar-default.svg'} alt="Sua foto de perfil"/><label className="upload-label">Alterar foto de perfil<input type="file" accept="image/png,image/jpeg,image/webp" onChange={uploadAvatar} disabled={avatarBusy}/><small>{avatarBusy ? 'Enviando foto…' : 'JPG, PNG ou WEBP; máximo de 3 MB.'}</small></label></div><p>Confira e atualize os dados usados nas inscrições e nos avisos do torneio.</p><form onSubmit={saveProfile} className="formgrid"><label>Primeiro nome ou apelido<input name="nickname" defaultValue={profile?.nickname || profile?.full_name || ''} maxLength="40" required placeholder="Como quer ser chamado"/></label><label>E-mail da conta<input value={session.user.email || ''} readOnly disabled/><small>O e-mail é privado e não aparece no perfil público.</small></label><label>WhatsApp com DDD<input name="whatsapp" type="tel" defaultValue={profile?.whatsapp || ''} required placeholder="Ex.: 5534999999999"/><small>Seu WhatsApp também fica privado.</small></label><div className="profile-actions"><button disabled={busy}>{busy ? 'Salvando…' : 'Salvar alterações'}</button></div></form><div className="privacy-note">Sua senha nunca é exibida. Por segurança, você pode alterá-la abaixo. E-mail e WhatsApp ficam visíveis apenas para você e para administradores.</div><form onSubmit={changePassword} className="formgrid password-form"><label>Nova senha<input name="new_password" type="password" minLength="8" autoComplete="new-password" required/></label><label>Confirmar nova senha<input name="confirm_password" type="password" minLength="8" autoComplete="new-password" required/></label><button disabled={busy}>Alterar senha</button></form><p className="muted">Situação financeira: {profile?.payment_blocked ? 'há pendência — novas inscrições bloqueadas' : 'sem bloqueios registrados'}.</p></section>}
+      {tab === 'community' && <section className="card"><h2>Histórico e jogadores</h2>
+        {selectedPublicPlayer ? <PlayerPublicProfile player={community.players.find(p => p.id === selectedPublicPlayer)} tournaments={community.tournaments} registrations={community.registrations} matches={community.matches} onBack={() => setSelectedPublicPlayer(null)}/> : <>
+          <h3>Jogadores</h3><p className="muted">Todos os participantes cadastrados podem consultar os apelidos, fotos e estatísticas públicas.</p>
+          <div className="player-grid">{community.players.filter(player => community.registrations.some(r => r.user_id === player.id && r.status !== 'cancelled')).map(player => { const stats = getPlayerStats(player.id, community.tournaments, community.registrations, community.matches); return <button className="player-card" key={player.id} onClick={() => setSelectedPublicPlayer(player.id)}><img className="avatar" src={player.avatar_url || '/avatar-default.svg'} alt=""/><span className="player-card-name">{player.nickname || player.full_name || 'Atleta'}</span><small>{stats.tournamentWins} vitória(s) em Super 8</small><small>{stats.gamesPlayed} jogo(s) disputado(s)</small></button>; })}</div>
+          <h3>Torneios já realizados</h3>{community.tournaments.filter(t => t.status === 'finished').length ? community.tournaments.filter(t => t.status === 'finished').map(t => <div className="history-row" key={t.id}><b>{t.name}</b><span>{formatDate(t.event_date)}</span></div>) : <p className="muted">Ainda não há torneios encerrados.</p>}
+          <p className="muted">As estatísticas individuais usam partidas com IDs de jogadores vinculados. Resultados antigos sem essa identificação aparecem no histórico geral, mas não entram nas estatísticas individuais.</p><h3>Todos os jogos já disputados</h3>{community.matches.length ? community.matches.map(m => { const t = community.tournaments.find(x => x.id === m.tournament_id); return <div className="match history-match" key={m.id}><small>{t?.name || 'Torneio'} · {m.round}</small><div>{m.team_a} <b>{m.score_a} × {m.score_b}</b> {m.team_b}</div></div>; }) : <p className="muted">Ainda não há partidas com resultado publicado.</p>}
+        </>}
+      </section>}
       {tab === 'event' && <section className="card"><h2>Torneios disponíveis</h2>{events.length === 0 ? <p>Nenhum torneio cadastrado.</p> : <select value={event?.id || ''} onChange={e => setEvent(events.find(x => x.id === e.target.value))}>{events.map(x => <option key={x.id} value={x.id}>{x.name} · {x.event_date} · {x.status}</option>)}</select>}
         {event && <><div className="eventbox"><h3>{event.name}</h3><p>📅 {event.event_date} · {event.start_time} · {money(event.entry_fee)} · Capacidade: {event.capacity} atletas</p><p>Formato: 3 grupos de 8, 7 rodadas individuais, partidas até 4 games. Mata-mata com 16 atletas, partidas até 6 games.</p><p>Pix: <b>{event.pix_key || 'Chave não informada'}</b></p></div>
           {profile?.payment_blocked ? <p className="error">Sua conta possui pendência financeira. Quite-a com a organização para voltar a se inscrever.</p> : <><label>Forma de pagamento<select value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}><option value="pix">Pix — pagar até 5 minutos antes do início</option><option value="cash">Dinheiro — pagar na arena até 30 minutos após o torneio</option></select></label><button disabled={busy || event.status !== 'open'} onClick={enroll}>Inscrever-me / entrar na lista de espera</button></>}
-          <h3>Minha inscrição</h3>{registrations.filter(r => r.user_id === session.user.id).map(r => <div className="reg" key={r.id}><div><b>{statusLabel(r.status)}</b><small>Pagamento: {paymentLabel(r.payment_method, r.payment_status)}</small></div>{r.status === 'offered' && <div className="actions"><button onClick={() => respondOffer(r, true)}>Sim, vou jogar</button><button className="red" onClick={() => respondOffer(r, false)}>Não vou jogar</button></div>}</div>)}
+          <h3>Minha inscrição</h3>{registrations.filter(r => r.user_id === session.user.id).length === 0 ? <p>Você ainda não possui inscrição neste torneio.</p> : registrations.filter(r => r.user_id === session.user.id).map(r => { const canCancel = event.status === 'open' && ['pending','confirmed','waitlist','offered'].includes(r.status) && new Date() < dateTime(event.event_date, event.start_time); return <div className="reg" key={r.id}><div><b>{statusLabel(r.status)}</b><small>Pagamento: {paymentLabel(r.payment_method, r.payment_status)}</small></div><div className="actions">{r.status === 'offered' && <><button onClick={() => respondOffer(r, true)}>Sim, vou jogar</button><button className="red" onClick={() => respondOffer(r, false)}>Não vou jogar</button></>}{canCancel && <button className="red" disabled={busy} onClick={() => cancelOwnRegistration(r)}>Cancelar minha inscrição</button>}</div></div>; })}
+          <h3>Jogadores inscritos ({registrations.filter(r => r.status !== 'cancelled').length})</h3>{registrations.filter(r => r.status !== 'cancelled').map(r => <div className="reg public-reg" key={r.id}><img className="avatar" src={r.profiles?.avatar_url || '/avatar-default.svg'} alt=""/><div><b>{r.profiles?.nickname || r.profiles?.full_name || 'Atleta'}</b><small>{statusLabel(r.status)}</small></div><button className="mini secondary" onClick={() => { setSelectedPublicPlayer(r.user_id); setTab('community'); }}>Ver perfil</button></div>)}
           <h3>Resultados</h3>{matches.filter(m => m.played).map(m => <div className="match" key={m.id}>{m.round}: {m.team_a} <b>{m.score_a} × {m.score_b}</b> {m.team_b}</div>)}
         </>}
       </section>}
@@ -267,6 +407,32 @@ function App() {
     </>}
     <footer>Super 8 · Opção Quadras — versão de desenvolvimento. Revise as configurações antes de publicar.</footer>
   </main>;
+}
+
+function formatDate(value) {
+  if (!value) return 'Data não informada';
+  const date = new Date(`${value}T12:00:00`);
+  return date.toLocaleDateString('pt-BR');
+}
+
+function getPlayerStats(playerId, tournaments, registrations, matches) {
+  const playedMatches = matches.filter(m => m.played &&
+    [...(m.team_a_user_ids || []), ...(m.team_b_user_ids || [])].includes(playerId));
+  const tournamentIds = new Set(playedMatches.map(m => m.tournament_id));
+  const wins = matches.filter(m => m.phase === 'final' && m.played &&
+    ((m.winner === 'A' && (m.team_a_user_ids || []).includes(playerId)) ||
+     (m.winner === 'B' && (m.team_b_user_ids || []).includes(playerId))));
+  return { tournamentsPlayed: tournamentIds.size, gamesPlayed: playedMatches.length, tournamentWins: wins.length, wins };
+}
+
+function PlayerPublicProfile({ player, tournaments, registrations, matches, onBack }) {
+  if (!player) return <><button className="secondary" onClick={onBack}>Voltar</button><p>Perfil não encontrado.</p></>;
+  const stats = getPlayerStats(player.id, tournaments, registrations, matches);
+  const playedTournamentIds = new Set(matches.filter(m => m.played &&
+    [...(m.team_a_user_ids || []), ...(m.team_b_user_ids || [])].includes(player.id)).map(m => m.tournament_id));
+  const playerMatches = matches.filter(m => m.played &&
+    [...(m.team_a_user_ids || []), ...(m.team_b_user_ids || [])].includes(player.id));
+  return <><button className="secondary" onClick={onBack}>← Voltar aos jogadores</button><div className="public-profile"><img className="avatar profile-avatar" src={player.avatar_url || '/avatar-default.svg'} alt=""/><h3>{player.nickname || player.full_name || 'Atleta'}</h3><div className="stats-grid"><div><b>{stats.tournamentsPlayed}</b><small>Torneios disputados</small></div><div><b>{stats.gamesPlayed}</b><small>Jogos disputados</small></div><div><b>{stats.tournamentWins}</b><small>Vitórias em Super 8</small></div></div></div><h3>Torneios disputados</h3>{[...playedTournamentIds].map(id => { const tournament = tournaments.find(t => t.id === id); return tournament ? <div className="history-row" key={id}><b>{tournament.name}</b><span>{formatDate(tournament.event_date)}</span></div> : null; })}<h3>Jogos disputados</h3>{playerMatches.length ? playerMatches.map(m => <div className="match" key={m.id}><small>{tournaments.find(t => t.id === m.tournament_id)?.name || 'Torneio'} · {m.round}</small><div>{m.team_a} <b>{m.score_a} × {m.score_b}</b> {m.team_b}</div></div>) : <p className="muted">Não há partidas individuais vinculadas a este jogador.</p>}</>;
 }
 
 function statusLabel(status) { return ({ pending: 'Aguardando pagamento Pix', confirmed: 'Vaga confirmada', waitlist: 'Lista de espera', offered: 'Convocado — aguardando resposta', cancelled: 'Inscrição cancelada' })[status] || status; }
