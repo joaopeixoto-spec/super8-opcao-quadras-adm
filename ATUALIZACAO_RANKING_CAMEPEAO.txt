@@ -1,0 +1,35 @@
+ATUALIZAÇÃO — RANKING IGUAL À PLANILHA + TAGS #campeao / #invicto
+
+ARQUIVOS (todos dentro da pasta src do GitHub):
+- main.jsx            (substituir)
+- style.css           (substituir)
+- ranking.js          (NOVO — adicionar)
+- rankingHistory.js   (NOVO — adicionar; dados da planilha em PDF)
+
+O QUE FOI FEITO
+1) Nova aba "🏆 Ranking" para todos os logados, no mesmo formato da planilha:
+   - "Ranking 4° trimestre 2026": uma coluna por data (07/10 ... 08/12) + Total. Top 3 em verde, demais em amarelo.
+   - "Geral 2026": colunas 1º tri, 2º tri, 3º tri, 4º tri + Total. Top 16 em verde.
+   - Um seletor no topo troca entre os trimestres e o geral.
+2) Os dados da planilha (47 atletas no 4º tri e 87 no geral) foram importados. Os totais conferem com o PDF.
+   O 4º tri do geral é somado automaticamente a partir do ranking do trimestre.
+3) Pontuação (deduzida da planilha, bate com o mata-mata): campeão 25, vice 20, semifinal 15, quartas de final 10.
+   Quem não chega ao mata-mata não pontua.
+4) Torneios novos feitos pelo site (a partir de 17/12, por exemplo) entram sozinhos no ranking quando a FINAL é publicada
+   em "Placares": nova coluna de data, pontos somados e geral atualizado. Quando o ano/trimestre virar, o seletor ganha as novas opções.
+5) Tags:
+   - #campeao: dupla que ganhou a última edição (quem tem 25 na última coluna). Mantém até a próxima final ser decidida.
+   - #invicto: quem vence 2 ou mais edições seguidas.
+   Hoje, pela planilha: Luiz = #invicto (ganhou 01/12 e 08/12) e Paulo Monteiro = #campeao (ganhou 08/12).
+   Aparecem no ranking, lista de inscritos, cards de jogadores, perfil público e no "Olá, ..." da conta.
+
+LIGAÇÃO ENTRE PLANILHA E CONTAS DO SITE
+A ligação é pelo apelido (sem acento e sem diferença de maiúsculas). Se o apelido da conta for diferente do nome na planilha,
+aparece como pessoa separada. Para unir, edite ALIASES em src/rankingHistory.js. Já unidos: Wanderson (Bitoca)=Wanderson,
+Paulo Soncini=Paulo Soncine, Johnatan Michael=Johnatan.
+Nomes que podem ser a mesma pessoa mas não foram unidos por dúvida: Renato / Renato Souto, Léo / Léo Silvério,
+Diego / Dhiego, Maitan / Rafael Maitan, Danilo / Danilo Theodoro, Daniel Ribeiro / Daniel Cassiano.
+
+INSTALAÇÃO
+1. Faça backup do repositório. 2. Substitua main.jsx e style.css e adicione ranking.js e rankingHistory.js na pasta src.
+3. Commit e aguarde o deploy da Vercel. Não há migração SQL.
