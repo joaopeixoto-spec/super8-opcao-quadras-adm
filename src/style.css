@@ -114,3 +114,25 @@
   .actions button{max-width:100%}
   .stats-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
+
+
+/* Ranking, #campeao e #invicto */
+.champion-badge{display:inline-flex;align-items:center;gap:2px;margin-left:6px;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:800;line-height:1.5;vertical-align:middle;white-space:nowrap;background:linear-gradient(120deg,#f6c945,#e9a100);color:#4a3200;box-shadow:0 1px 4px #e9a10055}
+.champion-badge small{font-weight:600;font-size:11px;margin:0;color:inherit;display:inline}
+.champion-badge.invicto{background:linear-gradient(120deg,#7b2ff7,#c026d3);color:#fff;box-shadow:0 1px 6px #7b2ff755}
+.public-profile .champion-badge{margin:2px 0 0}
+.player-card .champion-badge{margin:0}
+.public-reg .public-reg-player b .champion-badge{display:inline-flex}
+.champion-highlight{display:flex;flex-direction:column;align-items:flex-start;gap:6px;background:linear-gradient(120deg,#fff8e1,#fff1c2);border:1px solid #f1d27a;border-radius:12px;padding:14px;margin:14px 0}
+.champion-highlight span{font-size:12px;color:#76520b;font-weight:700}
+.champion-highlight b{font-size:20px;color:#4a3200}
+.champion-highlight .champion-badge{margin-left:0}
+.ranking-table{min-width:520px}
+.ranking-table td{vertical-align:middle}
+.rank-pos{font-weight:800;font-size:16px;width:44px;text-align:center}
+.ranking-table th:first-child{text-align:center}
+.rank-player{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:transparent;color:#075d6b;padding:0;text-align:left;font-weight:700}
+.rank-player:hover{text-decoration:underline}
+.avatar.small{width:30px;height:30px;border-width:1px}
+.ranking-me{background:#eef8f9}
+@media(max-width:620px){.ranking-table{min-width:480px;font-size:12px}.champion-highlight b{font-size:17px}}

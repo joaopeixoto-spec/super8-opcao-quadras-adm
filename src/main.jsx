@@ -344,6 +344,8 @@ function App() {
   }
 
   const standings = useMemo(() => calculateStandings(registrations, matches), [registrations, matches]);
+  const champions = useMemo(() => computeChampions(community.tournaments, community.matches), [community.tournaments, community.matches]);
+  const ranking = useMemo(() => buildRanking(community.players, community.matches), [community.players, community.matches]);
 
   async function publishScore(e) {
     e.preventDefault(); const match = matches.find(m => m.id === selectedMatch);
@@ -419,13 +421,14 @@ function App() {
       {authMode === 'signup' && <><label>Primeiro nome ou apelido<input name="nickname" autoComplete="nickname" required maxLength="40" placeholder="Como quer ser chamado"/></label><label>WhatsApp com DDD<input name="whatsapp" type="tel" autoComplete="tel" required placeholder="Ex.: 5534999999999"/><small>Inclua código do país e DDD. Exemplo: 55 + DDD + número.</small></label><label className="checklabel"><input type="checkbox" name="whatsapp_consent" required/> Aceito receber mensagens de serviço sobre inscrições, lista de espera e pagamentos pelo WhatsApp.</label></>}
       <label>E-mail<input name="email" type="email" autoComplete="email" required/></label><label>Senha<input name="password" type="password" minLength="8" autoComplete={authMode === 'login' ? 'current-password' : 'new-password'} required/></label>
       <button disabled={busy}>{busy ? 'Aguarde…' : authMode === 'login' ? 'Entrar' : 'Cadastrar'}</button></form><button className="link" onClick={() => setAuthMode(authMode === 'login' ? 'signup' : 'login')}>{authMode === 'login' ? 'Não tem conta? Cadastre-se' : 'Já tem conta? Entrar'}</button></section> : <>
-      <div className="userline">Olá, <b>{profile?.nickname || profile?.full_name || session.user.email}</b>{profile?.payment_blocked && <span className="tag danger">Pendência financeira: inscrições bloqueadas</span>}</div>
-      <nav><button className={tab === 'event' ? 'active' : ''} onClick={() => setTab('event')}>Torneio</button><button className={tab === 'community' ? 'active' : ''} onClick={() => { setTab('community'); setSelectedPublicPlayer(null); }}>Histórico e jogadores</button><button className={tab === 'profile' ? 'active' : ''} onClick={() => setTab('profile')}>Meu perfil</button>{profile?.role === 'admin' && <><button className={tab === 'admin' ? 'active' : ''} onClick={() => setTab('admin')}>Administração</button><button className={tab === 'groups' ? 'active' : ''} onClick={() => setTab('groups')}>Grupos e classificação</button><button className={tab === 'scores' ? 'active' : ''} onClick={() => setTab('scores')}>Placares</button></>}</nav>
+      <div className="userline">Olá, <b>{profile?.nickname || profile?.full_name || session.user.email}</b><ChampionBadge champion={champions.get(session.user.id)}/>{profile?.payment_blocked && <span className="tag danger">Pendência financeira: inscrições bloqueadas</span>}</div>
+      <nav><button className={tab === 'event' ? 'active' : ''} onClick={() => setTab('event')}>Torneio</button><button className={tab === 'ranking' ? 'active' : ''} onClick={() => setTab('ranking')}>🏆 Ranking</button><button className={tab === 'community' ? 'active' : ''} onClick={() => { setTab('community'); setSelectedPublicPlayer(null); }}>Histórico e jogadores</button><button className={tab === 'profile' ? 'active' : ''} onClick={() => setTab('profile')}>Meu perfil</button>{profile?.role === 'admin' && <><button className={tab === 'admin' ? 'active' : ''} onClick={() => setTab('admin')}>Administração</button><button className={tab === 'groups' ? 'active' : ''} onClick={() => setTab('groups')}>Grupos e classificação</button><button className={tab === 'scores' ? 'active' : ''} onClick={() => setTab('scores')}>Placares</button></>}</nav>
       {tab === 'profile' && <section className="card"><h2>Meu perfil</h2><div className="own-profile-head"><img className="avatar large" src={profile?.avatar_url || '/avatar-default.svg'} alt="Sua foto de perfil"/><label className="upload-label">Alterar foto de perfil<input type="file" accept="image/png,image/jpeg,image/webp" onChange={uploadAvatar} disabled={avatarBusy}/><small>{avatarBusy ? 'Enviando foto…' : 'JPG, PNG ou WEBP; foto original até 25 MB. A imagem é otimizada automaticamente para o site.'}</small></label></div><p>Confira e atualize os dados usados nas inscrições e nos avisos do torneio.</p><form onSubmit={saveProfile} className="formgrid"><label>Primeiro nome ou apelido<input name="nickname" defaultValue={profile?.nickname || profile?.full_name || ''} maxLength="40" required placeholder="Como quer ser chamado"/></label><label>E-mail da conta<input value={session.user.email || ''} readOnly disabled/><small>O e-mail é privado e não aparece no perfil público.</small></label><label>WhatsApp com DDD<input name="whatsapp" type="tel" defaultValue={profile?.whatsapp || ''} required placeholder="Ex.: 5534999999999"/><small>Seu WhatsApp também fica privado.</small></label><div className="profile-actions"><button disabled={busy}>{busy ? 'Salvando…' : 'Salvar alterações'}</button></div></form><div className="privacy-note">Sua senha nunca é exibida. Por segurança, você pode alterá-la abaixo. E-mail e WhatsApp ficam visíveis apenas para você e para administradores.</div><form onSubmit={changePassword} className="formgrid password-form"><label>Nova senha<input name="new_password" type="password" minLength="8" autoComplete="new-password" required/></label><label>Confirmar nova senha<input name="confirm_password" type="password" minLength="8" autoComplete="new-password" required/></label><button disabled={busy}>Alterar senha</button></form><p className="muted">Situação financeira: {profile?.payment_blocked ? 'há pendência — novas inscrições bloqueadas' : 'sem bloqueios registrados'}.</p></section>}
+      {tab === 'ranking' && <RankingTab ranking={ranking} champions={champions} currentUserId={session.user.id} onOpenPlayer={id => { setSelectedPublicPlayer(id); setTab('community'); }}/>}
       {tab === 'community' && <section className="card"><h2>Histórico e jogadores</h2>
-        {selectedPublicPlayer ? <PlayerPublicProfile player={community.players.find(p => p.id === selectedPublicPlayer)} tournaments={community.tournaments} registrations={community.registrations} matches={community.matches} onBack={() => setSelectedPublicPlayer(null)}/> : <>
+        {selectedPublicPlayer ? <PlayerPublicProfile champion={champions.get(selectedPublicPlayer)} player={community.players.find(p => p.id === selectedPublicPlayer)} tournaments={community.tournaments} registrations={community.registrations} matches={community.matches} onBack={() => setSelectedPublicPlayer(null)}/> : <>
           <h3>Jogadores</h3><p className="muted">Todos os participantes cadastrados podem consultar os apelidos, fotos e estatísticas públicas.</p>
-          <div className="player-grid">{community.players.filter(player => community.registrations.some(r => r.user_id === player.id && r.status !== 'cancelled')).map(player => { const stats = getPlayerStats(player.id, community.tournaments, community.registrations, community.matches); return <button className="player-card" key={player.id} onClick={() => setSelectedPublicPlayer(player.id)}><img className="avatar" src={player.avatar_url || '/avatar-default.svg'} alt=""/><span className="player-card-name">{player.nickname || player.full_name || 'Atleta'}</span><small>{stats.tournamentWins} vitória(s) em Super 8</small><small>{stats.gamesPlayed} jogo(s) disputado(s)</small></button>; })}</div>
+          <div className="player-grid">{community.players.filter(player => community.registrations.some(r => r.user_id === player.id && r.status !== 'cancelled')).map(player => { const stats = getPlayerStats(player.id, community.tournaments, community.registrations, community.matches); return <button className="player-card" key={player.id} onClick={() => setSelectedPublicPlayer(player.id)}><img className="avatar" src={player.avatar_url || '/avatar-default.svg'} alt=""/><span className="player-card-name">{player.nickname || player.full_name || 'Atleta'}</span><ChampionBadge champion={champions.get(player.id)}/><small>{stats.tournamentWins} vitória(s) em Super 8</small><small>{stats.gamesPlayed} jogo(s) disputado(s)</small></button>; })}</div>
           <h3>Torneios já realizados</h3>{community.tournaments.filter(t => t.status === 'finished').length ? community.tournaments.filter(t => t.status === 'finished').map(t => <div className="history-row" key={t.id}><b>{t.name}</b><span>{formatDate(t.event_date)}</span></div>) : <p className="muted">Ainda não há torneios encerrados.</p>}
           <p className="muted">As estatísticas individuais usam partidas com IDs de jogadores vinculados. Resultados antigos sem essa identificação aparecem no histórico geral, mas não entram nas estatísticas individuais.</p><h3>Todos os jogos já disputados</h3>{community.matches.length ? community.matches.map(m => { const t = community.tournaments.find(x => x.id === m.tournament_id); return <div className="match history-match" key={m.id}><small>{t?.name || 'Torneio'} · {m.round}</small><div>{m.team_a} <b>{m.score_a} × {m.score_b}</b> {m.team_b}</div></div>; }) : <p className="muted">Ainda não há partidas com resultado publicado.</p>}
         </>}
@@ -435,7 +438,7 @@ function App() {
           {profile?.payment_blocked ? <p className="error">Sua conta possui pendência financeira. Quite-a com a organização para voltar a se inscrever.</p> : registrations.some(r => r.user_id === session.user.id && r.status !== 'cancelled') ? null : <button disabled={busy || event.status !== 'open'} onClick={() => setShowPaymentModal(true)}>Inscrever-me / entrar na lista de espera</button>}
           {showPaymentModal && <div className="payment-modal-backdrop"><section className="payment-modal card" role="dialog" aria-modal="true" aria-labelledby="payment-title"><button className="modal-close secondary" onClick={() => setShowPaymentModal(false)} aria-label="Fechar">✕</button><h2 id="payment-title">Pagar inscrição</h2><p>Escolha como deseja pagar sua inscrição de <b>{money(event.entry_fee)}</b>.</p><button className={`payment-choice ${paymentMethod === 'pix' ? 'selected' : ''}`} onClick={() => setPaymentMethod('pix')}><b>Pix</b><small>QR Code e código copia e cola. Prazo: até 5 minutos antes do torneio.</small></button><button className={`payment-choice ${paymentMethod === 'cash' ? 'selected' : ''}`} onClick={() => setPaymentMethod('cash')}><b>Dinheiro no caixa</b><small>Pagamento presencial diretamente no caixa da Opção Quadras, até 30 minutos após o encerramento.</small></button><button className="payment-choice disabled-choice" disabled><b>Cartão</b><small>Pagamento com cartão ficará disponível quando uma plataforma de pagamento for integrada.</small></button><div className="actions"><button disabled={busy} onClick={() => enroll(paymentMethod)}>{busy ? 'Processando…' : 'Confirmar forma de pagamento'}</button><button className="secondary" onClick={() => setShowPaymentModal(false)}>Voltar</button></div></section></div>}
           <h3>Minha inscrição</h3>{registrations.filter(r => r.user_id === session.user.id).length === 0 ? <p>Você ainda não possui inscrição neste torneio.</p> : registrations.filter(r => r.user_id === session.user.id).map(r => { const canCancel = event.status === 'open' && ['pending','confirmed','waitlist','offered'].includes(r.status) && new Date() < dateTime(event.event_date, event.start_time); return <React.Fragment key={r.id}><div className="reg"><div><b>{statusLabel(r.status)}</b><small>Pagamento: {paymentLabel(r.payment_method, r.payment_status)}</small></div><div className="actions">{r.status === 'offered' && <><button onClick={() => respondOffer(r, true)}>Sim, vou jogar</button><button className="red" onClick={() => respondOffer(r, false)}>Não vou jogar</button></>}{canCancel && <button className="red" disabled={busy} onClick={() => cancelOwnRegistration(r)}>Cancelar minha inscrição</button>}</div></div></React.Fragment>; })}
-          <h3>Jogadores inscritos ({registrations.filter(r => r.status !== 'cancelled').length})</h3>{registrations.filter(r => r.status !== 'cancelled').map(r => <div className={`reg public-reg ${r.user_id === session.user.id ? 'own-public-reg' : ''}`} key={r.id}><img className="avatar" src={r.profiles?.avatar_url || '/avatar-default.svg'} alt=""/><div className="public-reg-player"><b>{r.profiles?.nickname || r.profiles?.full_name || 'Atleta'}</b><small>{statusLabel(r.status)}</small></div>{r.user_id === session.user.id && <ParticipantPaymentAction registration={r} event={event}/>}<button className="mini secondary profile-action" onClick={() => { setSelectedPublicPlayer(r.user_id); setTab('community'); }}>Ver perfil</button></div>)}
+          <h3>Jogadores inscritos ({registrations.filter(r => r.status !== 'cancelled').length})</h3>{registrations.filter(r => r.status !== 'cancelled').map(r => <div className={`reg public-reg ${r.user_id === session.user.id ? 'own-public-reg' : ''}`} key={r.id}><img className="avatar" src={r.profiles?.avatar_url || '/avatar-default.svg'} alt=""/><div className="public-reg-player"><b>{r.profiles?.nickname || r.profiles?.full_name || 'Atleta'}<ChampionBadge champion={champions.get(r.user_id)}/></b><small>{statusLabel(r.status)}</small></div>{r.user_id === session.user.id && <ParticipantPaymentAction registration={r} event={event}/>}<button className="mini secondary profile-action" onClick={() => { setSelectedPublicPlayer(r.user_id); setTab('community'); }}>Ver perfil</button></div>)}
           <h3>Resultados</h3>{matches.filter(m => m.played).map(m => <div className="match" key={m.id}>{m.round}: {m.team_a} <b>{m.score_a} × {m.score_b}</b> {m.team_b}</div>)}
         </>}
       </section>}
@@ -450,6 +453,91 @@ function App() {
     </>}
     <footer>Super 8 · Opção Quadras — versão de desenvolvimento. Revise as configurações antes de publicar.</footer>
   </main>;
+}
+
+// ---------- Campeão, invicto e ranking ----------
+function winnerIds(match) {
+  if (!match?.played) return [];
+  return Number(match.score_a) > Number(match.score_b) ? (match.team_a_user_ids || []) : (match.team_b_user_ids || []);
+}
+
+// Edições = torneios cuja final já foi disputada, em ordem cronológica.
+// O campeão da edição mais recente mantém a tag #campeao até que uma nova final seja decidida.
+// Se ele também venceu as edições imediatamente anteriores em sequência, a tag vira #invicto.
+function computeChampions(tournaments, matches) {
+  const editions = (tournaments || []).map(t => {
+    const finalMatch = (matches || []).find(m => m.tournament_id === t.id && m.phase === 'final' && m.played);
+    return finalMatch ? { tournament: t, winners: winnerIds(finalMatch) } : null;
+  }).filter(e => e && e.winners.length)
+    .sort((a, b) => String(a.tournament.event_date).localeCompare(String(b.tournament.event_date))
+      || String(a.tournament.start_time || '').localeCompare(String(b.tournament.start_time || '')));
+  const result = new Map();
+  if (!editions.length) return result;
+  const last = editions[editions.length - 1];
+  for (const id of last.winners) {
+    let streak = 0;
+    for (let i = editions.length - 1; i >= 0 && editions[i].winners.includes(id); i--) streak++;
+    result.set(id, { streak, tag: streak >= 2 ? '#invicto' : '#campeao', edition: last.tournament });
+  }
+  return result;
+}
+
+function ChampionBadge({ champion, showEdition = false }) {
+  if (!champion) return null;
+  const invicto = champion.streak >= 2;
+  const title = invicto
+    ? `${champion.streak} edições seguidas do Super 8 vencidas`
+    : `Campeão do Super 8 de ${formatDate(champion.edition?.event_date)}`;
+  return <span className={`champion-badge ${invicto ? 'invicto' : ''}`} title={title}>{champion.tag}{showEdition && <small> · {invicto ? `${champion.streak} títulos seguidos` : `Super 8 de ${formatDate(champion.edition?.event_date)}`}</small>}</span>;
+}
+
+function buildRanking(players, matches) {
+  const stats = new Map((players || []).map(p => [p.id, {
+    id: p.id, name: p.nickname || p.full_name || 'Atleta', avatar: p.avatar_url,
+    titles: 0, wins: 0, played: 0, gamesFor: 0, gamesAgainst: 0, tournaments: new Set()
+  }]));
+  for (const m of matches || []) {
+    if (!m.played) continue;
+    const a = m.team_a_user_ids || [], b = m.team_b_user_ids || [];
+    const aWon = Number(m.score_a) > Number(m.score_b);
+    const apply = (ids, gf, ga, won) => ids.forEach(id => {
+      const row = stats.get(id); if (!row) return;
+      row.played++; row.gamesFor += Number(gf); row.gamesAgainst += Number(ga);
+      row.tournaments.add(m.tournament_id);
+      if (won) { row.wins++; if (m.phase === 'final') row.titles++; }
+    });
+    apply(a, m.score_a, m.score_b, aWon);
+    apply(b, m.score_b, m.score_a, !aWon);
+  }
+  return [...stats.values()].filter(r => r.played > 0).map(r => ({
+    ...r, saldo: r.gamesFor - r.gamesAgainst, tournaments: r.tournaments.size,
+    rate: r.played ? Math.round((r.wins / r.played) * 100) : 0
+  })).sort((x, y) => y.titles - x.titles || y.wins - x.wins || y.saldo - x.saldo || y.gamesFor - x.gamesFor || x.name.localeCompare(y.name));
+}
+
+function RankingTab({ ranking, champions, currentUserId, onOpenPlayer }) {
+  const medal = i => ['🥇', '🥈', '🥉'][i] || i + 1;
+  const reigning = [...champions.entries()];
+  const edition = reigning[0]?.[1]?.edition;
+  const names = reigning.map(([id]) => ranking.find(r => r.id === id)?.name).filter(Boolean);
+  return <section className="card ranking-card">
+    <h2>🏆 Ranking Super 8</h2>
+    <p className="muted">Ordem: títulos, vitórias, saldo de games e games a favor. Considera todas as partidas com jogadores identificados.</p>
+    {reigning.length > 0 && <div className="champion-highlight">
+      <span>👑 Campeão atual{edition ? ` · Super 8 de ${formatDate(edition.event_date)}` : ''}</span>
+      <b>{names.join(' / ') || 'Dupla campeã'}</b>
+      <ChampionBadge champion={reigning[0][1]} showEdition/>
+    </div>}
+    {ranking.length === 0 ? <p className="muted">O ranking aparece assim que as primeiras partidas tiverem resultado publicado.</p> :
+      <div className="tablewrap"><table className="ranking-table">
+        <thead><tr><th>#</th><th>Atleta</th><th title="Títulos de Super 8">Títulos</th><th title="Vitórias em partidas">Vit.</th><th>Jogos</th><th>Saldo</th><th title="Aproveitamento">Aprov.</th></tr></thead>
+        <tbody>{ranking.map((r, i) => <tr key={r.id} className={r.id === currentUserId ? 'ranking-me' : ''}>
+          <td className="rank-pos">{medal(i)}</td>
+          <td><button type="button" className="rank-player" onClick={() => onOpenPlayer(r.id)}><img className="avatar small" src={r.avatar || '/avatar-default.svg'} alt=""/><span>{r.name}</span><ChampionBadge champion={champions.get(r.id)}/></button></td>
+          <td><b>{r.titles}</b></td><td>{r.wins}</td><td>{r.played}</td><td>{r.saldo > 0 ? `+${r.saldo}` : r.saldo}</td><td>{r.rate}%</td>
+        </tr>)}</tbody>
+      </table></div>}
+  </section>;
 }
 
 function formatDate(value) {
@@ -468,14 +556,14 @@ function getPlayerStats(playerId, tournaments, registrations, matches) {
   return { tournamentsPlayed: tournamentIds.size, gamesPlayed: playedMatches.length, tournamentWins: wins.length, wins };
 }
 
-function PlayerPublicProfile({ player, tournaments, registrations, matches, onBack }) {
+function PlayerPublicProfile({ player, champion, tournaments, registrations, matches, onBack }) {
   if (!player) return <><button className="secondary" onClick={onBack}>Voltar</button><p>Perfil não encontrado.</p></>;
   const stats = getPlayerStats(player.id, tournaments, registrations, matches);
   const playedTournamentIds = new Set(matches.filter(m => m.played &&
     [...(m.team_a_user_ids || []), ...(m.team_b_user_ids || [])].includes(player.id)).map(m => m.tournament_id));
   const playerMatches = matches.filter(m => m.played &&
     [...(m.team_a_user_ids || []), ...(m.team_b_user_ids || [])].includes(player.id));
-  return <><button className="secondary" onClick={onBack}>← Voltar aos jogadores</button><div className="public-profile"><img className="avatar profile-avatar" src={player.avatar_url || '/avatar-default.svg'} alt=""/><h3>{player.nickname || player.full_name || 'Atleta'}</h3><div className="stats-grid"><div><b>{stats.tournamentsPlayed}</b><small>Torneios disputados</small></div><div><b>{stats.gamesPlayed}</b><small>Jogos disputados</small></div><div><b>{stats.tournamentWins}</b><small>Vitórias em Super 8</small></div></div></div><h3>Torneios disputados</h3>{[...playedTournamentIds].map(id => { const tournament = tournaments.find(t => t.id === id); return tournament ? <div className="history-row" key={id}><b>{tournament.name}</b><span>{formatDate(tournament.event_date)}</span></div> : null; })}<h3>Jogos disputados</h3>{playerMatches.length ? playerMatches.map(m => <div className="match" key={m.id}><small>{tournaments.find(t => t.id === m.tournament_id)?.name || 'Torneio'} · {m.round}</small><div>{m.team_a} <b>{m.score_a} × {m.score_b}</b> {m.team_b}</div></div>) : <p className="muted">Não há partidas individuais vinculadas a este jogador.</p>}</>;
+  return <><button className="secondary" onClick={onBack}>← Voltar aos jogadores</button><div className="public-profile"><img className="avatar profile-avatar" src={player.avatar_url || '/avatar-default.svg'} alt=""/><h3>{player.nickname || player.full_name || 'Atleta'}</h3><ChampionBadge champion={champion} showEdition/><div className="stats-grid"><div><b>{stats.tournamentsPlayed}</b><small>Torneios disputados</small></div><div><b>{stats.gamesPlayed}</b><small>Jogos disputados</small></div><div><b>{stats.tournamentWins}</b><small>Vitórias em Super 8</small></div></div></div><h3>Torneios disputados</h3>{[...playedTournamentIds].map(id => { const tournament = tournaments.find(t => t.id === id); return tournament ? <div className="history-row" key={id}><b>{tournament.name}</b><span>{formatDate(tournament.event_date)}</span></div> : null; })}<h3>Jogos disputados</h3>{playerMatches.length ? playerMatches.map(m => <div className="match" key={m.id}><small>{tournaments.find(t => t.id === m.tournament_id)?.name || 'Torneio'} · {m.round}</small><div>{m.team_a} <b>{m.score_a} × {m.score_b}</b> {m.team_b}</div></div>) : <p className="muted">Não há partidas individuais vinculadas a este jogador.</p>}</>;
 }
 
 

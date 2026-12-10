@@ -1,0 +1,23 @@
+ATUALIZAÇÃO — RANKING + TAGS #campeao / #invicto
+
+O que mudou:
+- Nova aba "🏆 Ranking" (visível para todos os logados), com: posição (🥇🥈🥉), foto, apelido, títulos de Super 8, vitórias, jogos, saldo de games e aproveitamento. Clicar no jogador abre o perfil público.
+- Destaque "Campeão atual" no topo do ranking.
+- Tag #campeao: aparece ao lado do nome dos dois jogadores da dupla que venceu a FINAL da edição mais recente (ex.: Super 8 de 08/12).
+  Ela continua com eles até que uma nova final seja disputada e decidida (ex.: 17/12).
+- Tag #invicto: se o campeão vencer duas (ou mais) edições seguidas, #campeao vira #invicto.
+  Se na edição seguinte outra dupla vencer, a tag passa para os novos campeões (que recebem #campeao).
+- As tags aparecem: no ranking, na lista de inscritos, nos cards de jogadores, no perfil público e na saudação "Olá, ..." da própria conta.
+
+Como funciona (automático):
+- Nada é marcado manualmente. A tag é calculada a partir do placar da FINAL publicado na aba "Placares".
+- Uma edição só conta como "decidida" depois que o placar da final é publicado.
+
+Instalação pelo GitHub:
+1. Faça backup do repositório atual.
+2. Substitua src/main.jsx e src/style.css pelos arquivos deste pacote.
+3. Commit e aguarde o deploy da Vercel.
+
+Não há migração SQL nova.
+
+Observação: o ranking só considera partidas com IDs de jogadores vinculados (mesma regra das estatísticas de perfil).
