@@ -1,0 +1,22 @@
+ATUALIZAÇÃO — RANKING TOTALMENTE EDITÁVEL PELO ADMINISTRADOR
+
+Na aba “Grupos e classificação”, o administrador agora pode editar individualmente:
+- Grupo do atleta (A, B ou C);
+- Número de vitórias;
+- Saldo de games;
+- Games a favor;
+- Games contra;
+- Posição manual no grupo (opcional; quando preenchida, prevalece sobre a ordem automática).
+
+Cada linha possui seu próprio botão “Salvar”. Os ajustes ficam gravados no Supabase por torneio e aparecem para todos os usuários cadastrados. Os dados calculados pelos placares continuam sendo a base automática quando não houver ajuste manual.
+
+INSTALAÇÃO
+1. Faça backup do projeto atual.
+2. No Supabase, abra SQL Editor.
+3. Execute o arquivo SUPABASE_ARBITRO_ASSISTENTE.sql atualizado por inteiro. Ele mantém as regras do árbitro assistente e cria a tabela de ajustes do ranking.
+4. Publique os arquivos deste ZIP.
+
+SEGURANÇA
+- Todos os usuários autenticados podem consultar o ranking.
+- Somente perfis com role = 'admin' podem inserir ou alterar ajustes manuais.
+- Árbitros assistentes não recebem permissão para editar o ranking.

@@ -1,0 +1,32 @@
+ATUALIZAÇÃO — ÁRBITRO ASSISTENTE E CLASSIFICAÇÃO PÚBLICA
+
+1. No Supabase, abra SQL Editor e execute o arquivo:
+   SUPABASE_ARBITRO_ASSISTENTE.sql
+
+2. Publique os arquivos da pasta src atualizados junto com os demais arquivos
+   originais do projeto.
+
+FUNCIONALIDADES
+- O administrador escolhe um participante inscrito no torneio atual e o promove
+  a árbitro assistente temporário.
+- O assistente recebe a aba "Placares" apenas durante aquele torneio e pode
+  publicar os resultados das partidas.
+- O assistente não recebe acesso à administração, pagamentos, inscrições,
+  sorteio de grupos ou geração de fases do mata-mata.
+- A permissão fica vinculada ao torneio e pode ser revogada pelo administrador.
+- Todos os usuários autenticados podem abrir "Grupos e classificação" e ver
+  a classificação dos grupos A, B e C.
+- O botão "Sortear 16 classificados e gerar quartas" aparece somente para o
+  administrador.
+
+SEGURANÇA
+A tabela tournament_officials registra a concessão temporária. As políticas RLS
+limitam a concessão e remoção ao administrador e permitem ao assistente atualizar
+partidas do torneio designado. O trigger SQL impede que o assistente altere
+equipes, grupos, fase ou outros dados da partida: somente score_a, score_b,
+winner e played podem ser alterados.
+
+IMPORTANTE
+A migração SQL é necessária. Sem executá-la, a tabela de permissões não existirá
+e a designação de árbitros não funcionará. As permissões RLS já existentes no
+projeto Supabase também devem continuar habilitadas.
