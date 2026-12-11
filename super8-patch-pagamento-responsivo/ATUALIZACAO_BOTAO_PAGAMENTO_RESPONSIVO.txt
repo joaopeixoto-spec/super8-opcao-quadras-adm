@@ -1,0 +1,27 @@
+ATUALIZAÇÃO — BOTÃO DE PAGAMENTO E LAYOUT RESPONSIVO
+
+O que mudou:
+- Removido o cartão/quadrado colorido de pagamento da lista de inscritos.
+- A linha do participante logado mostra o botão “Pagar inscrição” imediatamente antes de “Ver perfil”.
+- Esse botão aparece somente na linha da própria conta. Outros jogadores continuam vendo apenas foto, apelido, situação da vaga e “Ver perfil”.
+- Ao clicar em “Pagar inscrição”, abre detalhes simples sem cartão azul: valor, método escolhido e instruções.
+- Para Pix, mostra a chave Pix e botão para copiar. Quando nome e cidade do recebedor estão configurados, também mostra QR Code e código Pix copia e cola.
+- Para dinheiro, mostra que o pagamento é diretamente no caixa da Opção Quadras e o prazo definido para o torneio.
+- Quando o administrador confirma o pagamento, o botão muda para “Pagamento confirmado” em verde.
+- A chave Pix foi retirada do resumo público do torneio e aparece somente na área de pagamento do próprio inscrito.
+- O CSS adapta automaticamente a tela para desktop, tablet e celular usando media queries. Não exige aplicativo separado.
+
+INSTALAÇÃO PELO GITHUB:
+1. Faça backup do repositório atual.
+2. No GitHub, abra a pasta src.
+3. Substitua main.jsx e style.css pelos arquivos src/main.jsx e src/style.css deste pacote.
+4. Faça commit das alterações.
+5. Aguarde a Vercel concluir o deploy e teste com uma conta de participante.
+
+Não há migração SQL nova nesta atualização.
+
+IMPORTANTE:
+- O Pix continua sendo confirmado pelo administrador, a menos que seja integrada uma plataforma de pagamentos com confirmação automática.
+- A opção cartão permanece indisponível até a integração de um provedor financeiro.
+- Para QR Code e Pix copia e cola, o administrador precisa preencher a chave Pix, o nome do recebedor e a cidade no painel. Mesmo sem nome/cidade, a chave Pix será exibida e poderá ser copiada.
+- A tela de pagamento é privada para o próprio inscrito. Não mostra chave Pix nem situação de pagamento dos demais participantes.

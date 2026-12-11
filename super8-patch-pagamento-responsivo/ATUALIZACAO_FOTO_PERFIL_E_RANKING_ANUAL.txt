@@ -1,0 +1,18 @@
+ATUALIZAÇÃO — FOTO DE PERFIL E RANKING ANUAL
+
+RANKING ANUAL
+- A aba Ranking exibe o botão “Editar ranking anual” somente para usuários com role = 'admin'.
+- O botão aparece ao selecionar um período “Geral [ano]”.
+- O administrador pode editar os pontos de cada atleta nos quatro trimestres.
+- Total e posição são recalculados automaticamente após a edição.
+- Ao salvar, os dados ficam persistidos no Supabase e todos os usuários autenticados veem a versão atualizada.
+- A tabela annual_ranking_overrides possui leitura para usuários autenticados e escrita restrita a administradores via RLS.
+
+FOTO DE PERFIL
+- A implementação anterior aceita arquivos originais de até 25 MB, redimensiona o maior lado para 2048 px e comprime em WEBP até 5 MB.
+- O pedido “1000mp” precisa de confirmação: significa 1000 MB de tamanho do arquivo, 1000 KB, ou 1000 megapixels/resolução?
+
+INSTALAÇÃO
+1. Faça backup do projeto.
+2. Execute o arquivo SUPABASE_ARBITRO_ASSISTENTE.sql atualizado no SQL Editor do Supabase.
+3. Publique os arquivos src/main.jsx e os demais arquivos do ZIP.
