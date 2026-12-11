@@ -11,15 +11,15 @@ const quarterOf = iso => { const [y, m] = iso.split('-').map(Number); return { y
 export const quarterLabel = (year, q) => `${q}º trimestre ${year}`;
 
 // Torneios criados no site que ainda não estão na planilha histórica, já com os pontos de cada jogador.
-// Só contam quando a final foi disputada. Pontos: quartas 10, semifinal 15, vice 20, campeão 25.
+// A coluna da edição aparece assim que o torneio é criado. Pontos entram fase a fase: quartas 10, semifinal 15, vice 20, campeão 25.
 export function liveEvents(tournaments, matches, players) {
-  const histDates = new Set(HISTORY.events.map(e => e.iso));
   const nameById = new Map((players || []).map(p => [p.id, p.nickname || p.full_name || 'Atleta']));
   const result = [];
   for (const t of tournaments || []) {
-    if (!t.event_date || histDates.has(t.event_date)) continue;
+    if (!t.event_date) continue;
     const games = (matches || []).filter(m => m.tournament_id === t.id && m.played && ['quarterfinal', 'semifinal', 'final'].includes(m.phase));
-    if (!games.some(m => m.phase === 'final')) continue;
+    // A edição entra no ranking assim que o torneio é criado. Os pontos são
+    // preenchidos automaticamente conforme cada fase eliminatória recebe resultado.
     const pts = new Map();
     const give = (ids, v) => (ids || []).forEach(id => pts.set(id, Math.max(pts.get(id) || 0, v)));
     const winners = [];
@@ -39,7 +39,7 @@ export function liveEvents(tournaments, matches, players) {
       winnerNames: winners.map(id => nameById.get(id) || 'Atleta')
     });
   }
-  return result.sort((a, b) => a.iso.localeCompare(b.iso));
+  return result.sort((a, b) => a.iso.localeCompare(b.iso) || String(a.tournamentId).localeCompare(String(b.tournamentId)));
 }
 
 function linkPlayers(rows, players) {
@@ -59,7 +59,7 @@ export function availableQuarters(live) {
 export function buildQuarter(year, q, live, players) {
   const isHist = year === HISTORY.year && q === HISTORY.quarter;
   const liveHere = live.filter(e => { const x = quarterOf(e.iso); return x.year === year && x.q === q; });
-  const events = [...(isHist ? HISTORY.events.map(e => ({ iso: e.iso, label: e.label })) : []), ...liveHere.map(e => ({ iso: e.iso, label: e.label }))];
+  const events = [...(isHist ? HISTORY.events.map((e, i) => ({ iso: e.iso, label: e.label, historicalIndex: i })) : []), ...liveHere.map(e => ({ iso: e.iso, label: e.label, tournamentId: e.tournamentId }))];
   const rows = new Map();
   const ensure = (name) => {
     const key = resolveKey(name);
@@ -68,7 +68,7 @@ export function buildQuarter(year, q, live, players) {
   };
   if (isHist) HISTORY.q4.forEach(r => { ensure(r.name).pts.splice(0, r.pts.length, ...r.pts); });
   liveHere.forEach(e => {
-    const idx = events.findIndex(x => x.iso === e.iso);
+    const idx = events.findIndex(x => x.tournamentId === e.tournamentId);
     e.points.forEach(p => { ensure(p.name).pts[idx] = p.pts; });
   });
   linkPlayers(rows, players);

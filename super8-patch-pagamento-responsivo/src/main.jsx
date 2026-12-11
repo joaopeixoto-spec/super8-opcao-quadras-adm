@@ -34,7 +34,6 @@ function App() {
   const [officials, setOfficials] = useState([]);
   const [selectedOfficial, setSelectedOfficial] = useState('');
   const [standingsOverrides, setStandingsOverrides] = useState([]);
-  const [annualRankingOverrides, setAnnualRankingOverrides] = useState({});
 
   useEffect(() => {
     if (!supabase) return;
@@ -77,9 +76,6 @@ function App() {
       matches: matchesRes.data || [],
       players: playersRes.data || []
     });
-    const { data: annualRows, error: annualError } = await supabase.from('annual_ranking_overrides').select('year,rows');
-    if (!annualError) setAnnualRankingOverrides(Object.fromEntries((annualRows || []).map(row => [row.year, row.rows || []])));
-    else if (!annualError.message.toLowerCase().includes('annual_ranking_overrides')) setMessage(`Não foi possível carregar os ajustes do ranking anual: ${annualError.message}`);
   }
 
   async function refreshEvent() {
@@ -154,6 +150,7 @@ function App() {
       setMessage('A foto original pode ter até 25 MB. Escolha uma imagem menor.'); e.target.value = ''; return;
     }
     setAvatarBusy(true);
+    let uploadStage = 'preparação da imagem';
     try {
       const bitmap = await createImageBitmap(file);
       const maxSide = 2048;
@@ -172,11 +169,13 @@ function App() {
         throw new Error('A foto ainda ficou muito grande após a compressão. Escolha outra imagem.');
       }
       const path = `${session.user.id}/avatar.webp`;
+      uploadStage = 'envio ao Storage (bucket player-avatars)';
       const { error: uploadError } = await supabase.storage.from('player-avatars')
         .upload(path, compressed, { upsert: true, contentType: 'image/webp', cacheControl: '3600' });
       if (uploadError) throw uploadError;
       const { data: urlData } = supabase.storage.from('player-avatars').getPublicUrl(path);
       const avatarUrl = `${urlData.publicUrl}?v=${Date.now()}`;
+      uploadStage = 'atualização do perfil na tabela profiles';
       const { data, error } = await supabase.from('profiles')
         .update({ avatar_url: avatarUrl }).eq('id', session.user.id)
         .select('*').single();
@@ -185,20 +184,13 @@ function App() {
       setMessage('Foto de perfil atualizada com boa qualidade.');
       loadCommunityData(); refreshEvent();
     } catch (error) {
-      setMessage(`Não foi possível enviar a foto: ${error.message}`);
+      setMessage(`Falha na etapa de ${uploadStage}: ${error.message}`);
     } finally {
       setAvatarBusy(false);
       e.target.value = '';
     }
   }
 
-  async function saveAnnualRanking(year, rows) {
-    if (profile?.role !== 'admin') return;
-    const { error } = await supabase.from('annual_ranking_overrides').upsert({ year: Number(year), rows, updated_by: session.user.id }, { onConflict: 'year' });
-    if (error) { setMessage(`Não foi possível salvar o ranking anual: ${error.message}`); return; }
-    setAnnualRankingOverrides(current => ({ ...current, [year]: rows }));
-    setMessage(`Ranking anual de ${year} atualizado para todos os usuários.`);
-  }
 
   async function changePassword(e) {
     e.preventDefault();
@@ -481,7 +473,7 @@ function App() {
       <div className="userline">Olá, <b>{profile?.nickname || profile?.full_name || session.user.email}</b><ChampionBadge champion={championOf(profile?.nickname || profile?.full_name)}/>{profile?.payment_blocked && <span className="tag danger">Pendência financeira: inscrições bloqueadas</span>}</div>
       <nav><button className={tab === 'event' ? 'active' : ''} onClick={() => setTab('event')}>Torneio</button><button className={tab === 'ranking' ? 'active' : ''} onClick={() => setTab('ranking')}>🏆 Ranking</button><button className={tab === 'community' ? 'active' : ''} onClick={() => { setTab('community'); setSelectedPublicPlayer(null); }}>Histórico e jogadores</button><button className={tab === 'profile' ? 'active' : ''} onClick={() => setTab('profile')}>Meu perfil</button><button className={tab === 'groups' ? 'active' : ''} onClick={() => setTab('groups')}>Grupos e classificação</button>{canPublishScores && <button className={tab === 'scores' ? 'active' : ''} onClick={() => setTab('scores')}>Placares</button>}{profile?.role === 'admin' && <button className={tab === 'admin' ? 'active' : ''} onClick={() => setTab('admin')}>Administração</button>}</nav>
       {tab === 'profile' && <section className="card"><h2>Meu perfil</h2><div className="own-profile-head"><img className="avatar large" src={profile?.avatar_url || '/avatar-default.svg'} alt="Sua foto de perfil"/><label className="upload-label">Alterar foto de perfil<input type="file" accept="image/png,image/jpeg,image/webp" onChange={uploadAvatar} disabled={avatarBusy}/><small>{avatarBusy ? 'Enviando foto…' : 'JPG, PNG ou WEBP; foto original até 25 MB. A imagem é otimizada automaticamente para o site.'}</small></label></div><p>Confira e atualize os dados usados nas inscrições e nos avisos do torneio.</p><form onSubmit={saveProfile} className="formgrid"><label>Primeiro nome ou apelido<input name="nickname" defaultValue={profile?.nickname || profile?.full_name || ''} maxLength="40" required placeholder="Como quer ser chamado"/></label><label>E-mail da conta<input value={session.user.email || ''} readOnly disabled/><small>O e-mail é privado e não aparece no perfil público.</small></label><label>WhatsApp com DDD<input name="whatsapp" type="tel" defaultValue={profile?.whatsapp || ''} required placeholder="Ex.: 5534999999999"/><small>Seu WhatsApp também fica privado.</small></label><div className="profile-actions"><button disabled={busy}>{busy ? 'Salvando…' : 'Salvar alterações'}</button></div></form><div className="privacy-note">Sua senha nunca é exibida. Por segurança, você pode alterá-la abaixo. E-mail e WhatsApp ficam visíveis apenas para você e para administradores.</div><form onSubmit={changePassword} className="formgrid password-form"><label>Nova senha<input name="new_password" type="password" minLength="8" autoComplete="new-password" required/></label><label>Confirmar nova senha<input name="confirm_password" type="password" minLength="8" autoComplete="new-password" required/></label><button disabled={busy}>Alterar senha</button></form><p className="muted">Situação financeira: {profile?.payment_blocked ? 'há pendência — novas inscrições bloqueadas' : 'sem bloqueios registrados'}.</p></section>}
-      {tab === 'ranking' && <RankingTab live={liveRankingEvents} players={community.players} champions={champions} currentUserId={session.user.id} isAdmin={profile?.role === 'admin'} annualOverrides={annualRankingOverrides} onSaveAnnual={saveAnnualRanking} onOpenPlayer={id => { setSelectedPublicPlayer(id); setTab('community'); }}/>}
+      {tab === 'ranking' && <RankingTab live={liveRankingEvents} players={community.players} champions={champions} currentUserId={session.user.id} onOpenPlayer={id => { setSelectedPublicPlayer(id); setTab('community'); }}/>}
       {tab === 'community' && <section className="card"><h2>Histórico e jogadores</h2>
         {selectedPublicPlayer ? <PlayerPublicProfile champion={championOf(community.players.find(p => p.id === selectedPublicPlayer)?.nickname || community.players.find(p => p.id === selectedPublicPlayer)?.full_name)} player={community.players.find(p => p.id === selectedPublicPlayer)} tournaments={community.tournaments} registrations={community.registrations} matches={community.matches} onBack={() => setSelectedPublicPlayer(null)}/> : <>
           <h3>Jogadores</h3><p className="muted">Todos os participantes cadastrados podem consultar os apelidos, fotos e estatísticas públicas.</p>
@@ -524,18 +516,16 @@ function ChampionBadge({ champion, showEdition = false }) {
   return <span className={`champion-badge ${invicto ? 'invicto' : ''}`} title={title}>{champion.tag}{showEdition && <small> · {invicto ? `${champion.streak} títulos seguidos` : `Super 8 de ${formatDate(champion.edition?.event_date)}`}</small>}</span>;
 }
 
-function RankingTab({ live, players, champions, currentUserId, isAdmin, annualOverrides, onSaveAnnual, onOpenPlayer }) {
+function RankingTab({ live, players, champions, currentUserId, onOpenPlayer }) {
   const quarters = useMemo(() => availableQuarters(live), [live]);
   const years = useMemo(() => [...new Set(quarters.map(q => q.year))], [quarters]);
   const [period, setPeriod] = useState(`q-${quarters[0].year}-${quarters[0].q}`);
-  const [editingAnnual, setEditingAnnual] = useState(false);
-  const [annualDraft, setAnnualDraft] = useState([]);
   const isGeneral = period.startsWith('g-');
   const [, a, b] = period.split('-');
   const quarter = useMemo(() => isGeneral ? null : buildQuarter(Number(a), Number(b), live, players), [period, live, players]);
   const general = useMemo(() => isGeneral ? buildGeneral(Number(a), live, players) : null, [period, live, players]);
   const baseRows = isGeneral ? general : quarter.rows;
-  const rows = isGeneral && annualOverrides?.[Number(a)] ? annualOverrides[Number(a)].map(r => ({ ...r, total: (r.tri || []).reduce((sum, value) => sum + Number(value || 0), 0) })).sort((x,y) => y.total - x.total) : baseRows;
+  const rows = baseRows;
   const heads = isGeneral ? ['1º tri.', '2º tri.', '3º tri.', '4º tri.'] : quarter.events.map(e => e.label);
   const cells = r => isGeneral ? r.tri : r.pts;
   const greenCount = isGeneral ? 16 : 3;
@@ -546,7 +536,7 @@ function RankingTab({ live, players, champions, currentUserId, isAdmin, annualOv
   const latestRows = useMemo(() => buildQuarter(quarters[0].year, quarters[0].q, live, players).rows, [quarters, live, players]);
   return <section className="card ranking-card">
     <h2>🏆 Ranking Super 8</h2>
-    {isAdmin && isGeneral && <div className="annual-admin-tools"><button type="button" className="secondary" onClick={() => { setAnnualDraft(rows.map(r => ({ key: r.key, name: r.name, userId: r.userId || null, tri: [...(r.tri || [0,0,0,0])].map(v => Number(v || 0)) }))); setEditingAnnual(v => !v); }}>{editingAnnual ? 'Fechar edição anual' : '✏️ Editar ranking anual'}</button>{editingAnnual && <div className="annual-edit-panel"><p className="muted">Edite os pontos de cada trimestre. O total e a posição são recalculados automaticamente.</p><div className="tablewrap"><table><thead><tr><th>Atleta</th><th>1º tri.</th><th>2º tri.</th><th>3º tri.</th><th>4º tri.</th></tr></thead><tbody>{annualDraft.map((r, i) => <tr key={r.key}><td>{r.name}</td>{r.tri.map((v,j) => <td key={j}><input aria-label={`${r.name}, trimestre ${j+1}`} type="number" min="0" value={v} onChange={e => setAnnualDraft(old => old.map((item,k) => k === i ? { ...item, tri: item.tri.map((n,x) => x === j ? Number(e.target.value) : n) } : item))}/></td>)}</tr>)}</tbody></table></div><div className="profile-actions"><button type="button" onClick={() => onSaveAnnual(Number(a), annualDraft)}>Salvar ranking anual</button><button type="button" className="secondary" onClick={() => setEditingAnnual(false)}>Cancelar</button></div></div>}</div>}
+    <p className="muted">As etapas e pontuações são adicionadas automaticamente conforme os torneios são criados e os resultados do mata-mata são publicados.</p>
     <label className="period-select">Ver ranking
       <select value={period} onChange={e => setPeriod(e.target.value)}>
         {quarters.map(q => <option key={`q-${q.year}-${q.q}`} value={`q-${q.year}-${q.q}`}>{quarterLabel(q.year, q.q)}</option>)}

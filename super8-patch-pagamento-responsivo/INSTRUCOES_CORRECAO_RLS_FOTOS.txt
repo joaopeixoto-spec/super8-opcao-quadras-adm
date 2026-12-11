@@ -1,0 +1,20 @@
+CORREÇÃO DO ERRO DE UPLOAD — RLS DO SUPABASE
+
+1. Abra o projeto no Supabase e entre em SQL Editor.
+2. Abra e execute o arquivo CORRIGIR_RLS_FOTOS_PERFIL.sql.
+3. Publique a versão atualizada de src/main.jsx incluída neste ZIP.
+4. Entre novamente no site e tente alterar a foto.
+
+O script:
+- configura o bucket player-avatars como público para exibição das fotos;
+- limita o arquivo armazenado a 5 MB e ao formato WEBP;
+- permite que cada usuário envie, consulte para substituição e atualize somente
+  o arquivo dentro da própria pasta (ID do usuário);
+- mantém o RLS ativo e não concede acesso geral aos arquivos.
+
+DIAGNÓSTICO
+O main.jsx atualizado identifica se a falha aconteceu durante o envio ao Storage
+ou durante a atualização da tabela profiles. Se, depois de executar o SQL,
+a mensagem indicar "atualização do perfil na tabela profiles", então a política
+RLS da tabela public.profiles também precisa ser conferida conforme as políticas
+já existentes e a estrutura real dessa tabela. Não desative o RLS.

@@ -1,0 +1,24 @@
+ATUALIZAÇÃO — RANKING AUTOMÁTICO POR TORNEIO
+
+O ranking anual e trimestral agora acompanha os torneios criados no próprio Super 8, sem precisar cadastrar manualmente uma nova coluna ou editar pontos.
+
+COMO FUNCIONA
+1. Quando o administrador cria um torneio e informa a data, a data/etapa aparece automaticamente no trimestre correspondente.
+2. Quando os resultados das quartas são publicados, os atletas das duplas participantes recebem 10 pontos.
+3. Quando os resultados das semifinais são publicados, os atletas das duplas participantes recebem 15 pontos. Assim, os perdedores das semifinais ficam com a pontuação de terceiro lugar.
+4. Quando a final é publicada, os campeões recebem 25 pontos e os vice-campeões recebem 20 pontos.
+5. O ranking trimestral, o total anual e as posições são recalculados automaticamente. A identificação do campeão/#invicto também acompanha a final mais recente.
+6. Os resultados são lidos das partidas já salvas no Supabase. Todos os usuários veem a mesma atualização; não é necessário enviar PDF nem editar uma planilha.
+
+IMPORTANTE
+- A pontuação só entra quando o resultado da respectiva fase é publicado em Placares.
+- A etapa aparece no ranking assim que o torneio é criado, mesmo antes de haver pontuação.
+- O sistema usa os IDs de jogadores vinculados às partidas do mata-mata.
+- O ranking histórico importado permanece preservado.
+- Não é necessária migração SQL para esta atualização.
+
+INSTALAÇÃO
+1. Faça backup do projeto.
+2. Substitua src/main.jsx e src/ranking.js pelos arquivos deste pacote.
+3. Mantenha src/rankingHistory.js existente, pois ele contém os dados históricos importados.
+4. Publique o projeto (commit/push no repositório conectado à Vercel).
